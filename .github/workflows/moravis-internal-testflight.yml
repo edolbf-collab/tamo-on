@@ -1,0 +1,69 @@
+name: Moravis • envio interno iOS
+on:
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: moravis-testflight
+  cancel-in-progress: false
+jobs:
+  ship:
+    if: github.ref == 'refs/heads/main'
+    environment: testflight
+    runs-on: macos-26
+    timeout-minutes: 25
+    steps:
+      - name: Conferir o pacote autorizado do Moravis
+        env:
+          ARCHIVE_URL: ${{ secrets.MORAVIS_ARCHIVE_URL }}
+        shell: bash
+        working-directory: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          umask 077
+          [[ "$ARCHIVE_URL" == https://*.oaiusercontent.com/* ]]
+          curl -q --silent --show-error --fail --proto '=https' --max-time 90 "$ARCHIVE_URL" -o moravis-download.zip
+          echo '62c415776583478d172bfedef61700734fdd82f0f8cecf03a01391e945880369  moravis-download.zip' | shasum -a 256 -c -
+          unzip -qp moravis-download.zip Moravis-xcarchive.zip > moravis-archive.zip
+          ditto -x -k moravis-archive.zip .
+          app=Moravis.xcarchive/Products/Applications/Moravis.app
+          plist="$app/Info.plist"
+          test "$(plutil -extract CFBundleIdentifier raw "$plist")" = br.com.tamoon.moravis
+          test "$(plutil -extract CFBundleShortVersionString raw "$plist")" = 0.1.0
+          test "$(plutil -extract CFBundleVersion raw "$plist")" = 3
+          test -f "$app/Assets.car"
+          # A assinatura ad hoc identifica o archive para a exportação gerenciada pelo Xcode.
+          codesign --force --sign - "$app"
+          codesign --verify --strict "$app"
+          plutil -replace ApplicationProperties.SigningIdentity -string '-' Moravis.xcarchive/Info.plist
+          plutil -replace ApplicationProperties.Team -string 4T892ZTN46 Moravis.xcarchive/Info.plist
+      - name: Assinar pela Apple e enviar exclusivamente ao TestFlight interno
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+        shell: bash
+        working-directory: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          set +x
+          umask 077
+          keydir="$(mktemp -d)"
+          trap 'rm -rf "$keydir"' EXIT
+          python3 - "$keydir" <<'PY'
+          import os, pathlib, plistlib, sys
+          d = pathlib.Path(sys.argv[1])
+          key = os.environ['ASC_PRIVATE_KEY'].replace('\\n', '\n').strip()
+          assert key.startswith('-----BEGIN PRIVATE KEY-----')
+          (d / 'AuthKey.p8').write_text(key + '\n')
+          options = dict(method='app-store-connect', destination='upload',
+                         teamID='4T892ZTN46', signingStyle='automatic',
+                         manageAppVersionAndBuildNumber=False,
+                         testFlightInternalTestingOnly=True, uploadSymbols=True)
+          (d / 'Export.plist').write_bytes(plistlib.dumps(options))
+          PY
+          unset ASC_PRIVATE_KEY
+          xcodebuild -version
+          xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/Moravis.xcarchive" \
+            -exportPath "$RUNNER_TEMP/Moravis-export" -exportOptionsPlist "$keydir/Export.plist" \
+            -allowProvisioningUpdates -authenticationKeyPath "$keydir/AuthKey.p8" \
+            -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID"
