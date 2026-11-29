@@ -22,14 +22,14 @@ jobs:
           umask 077
           [[ "$ARCHIVE_URL" == https://*.oaiusercontent.com/* ]]
           curl -q --silent --show-error --fail --proto '=https' --max-time 90 "$ARCHIVE_URL" -o moravis-download.zip
-          echo '09fbf42890c161175794a55a6d05d7784111f46001521722f6c90ac20d143e98  moravis-download.zip' | shasum -a 256 -c -
+          echo '3ee7e426962e98f2f2b10982da43a6f868660b4b110f0d7e25dd5730c559759d  moravis-download.zip' | shasum -a 256 -c -
           unzip -qp moravis-download.zip Moravis-xcarchive.zip > moravis-archive.zip
           ditto -x -k moravis-archive.zip .
           app=Moravis.xcarchive/Products/Applications/Moravis.app
           plist="$app/Info.plist"
           test "$(plutil -extract CFBundleIdentifier raw "$plist")" = br.com.tamoon.moravis
           test "$(plutil -extract CFBundleShortVersionString raw "$plist")" = 0.1.0
-          test "$(plutil -extract CFBundleVersion raw "$plist")" = 5
+          test "$(plutil -extract CFBundleVersion raw "$plist")" = 7
           test -f "$app/Assets.car"
           # A assinatura ad hoc identifica o archive para a exportação gerenciada pelo Xcode.
           codesign --force --sign - "$app"
