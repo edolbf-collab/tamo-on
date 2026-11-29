@@ -22,17 +22,20 @@ jobs:
           umask 077
           [[ "$ARCHIVE_URL" == https://*.oaiusercontent.com/* ]]
           curl -q --silent --show-error --fail --proto '=https' --max-time 90 "$ARCHIVE_URL" -o moravis-download.zip
-          echo '3ee7e426962e98f2f2b10982da43a6f868660b4b110f0d7e25dd5730c559759d  moravis-download.zip' | shasum -a 256 -c -
+          echo 'cd8fbcdf065f3a80e7514bf6e297a935e95f88aa03bdc165ca6b364de7bc27e1  moravis-download.zip' | shasum -a 256 -c -
           unzip -qp moravis-download.zip Moravis-xcarchive.zip > moravis-archive.zip
           ditto -x -k moravis-archive.zip .
           app=Moravis.xcarchive/Products/Applications/Moravis.app
           plist="$app/Info.plist"
           test "$(plutil -extract CFBundleIdentifier raw "$plist")" = br.com.tamoon.moravis
           test "$(plutil -extract CFBundleShortVersionString raw "$plist")" = 0.1.0
-          test "$(plutil -extract CFBundleVersion raw "$plist")" = 7
+          test "$(plutil -extract CFBundleVersion raw "$plist")" = 9
           test -f "$app/Assets.car"
           # A assinatura ad hoc identifica o archive para a exportação gerenciada pelo Xcode.
-          codesign --force --sign - "$app"
+          plutil -create xml1 apns-entitlements.plist
+          plutil -insert aps-environment -string production apns-entitlements.plist
+          codesign --force --sign - --entitlements apns-entitlements.plist "$app"
+          codesign -d --entitlements - "$app" 2>/dev/null | plutil -extract aps-environment raw - | grep -qx production
           codesign --verify --strict "$app"
           plutil -replace ApplicationProperties.SigningIdentity -string '-' Moravis.xcarchive/Info.plist
           plutil -replace ApplicationProperties.Team -string 4T892ZTN46 Moravis.xcarchive/Info.plist
