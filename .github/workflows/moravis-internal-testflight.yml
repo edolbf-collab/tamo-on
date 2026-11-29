@@ -35,7 +35,7 @@ jobs:
           plutil -create xml1 apns-entitlements.plist
           plutil -insert aps-environment -string production apns-entitlements.plist
           codesign --force --sign - --entitlements apns-entitlements.plist "$app"
-          codesign -d --entitlements - "$app" 2>/dev/null | plutil -extract aps-environment raw - | grep -qx production
+          codesign -d --entitlements - --xml "$app" 2>/dev/null | plutil -extract aps-environment raw - | grep -qx production
           codesign --verify --strict "$app"
           plutil -replace ApplicationProperties.SigningIdentity -string '-' Moravis.xcarchive/Info.plist
           plutil -replace ApplicationProperties.Team -string 4T892ZTN46 Moravis.xcarchive/Info.plist
