@@ -18,6 +18,7 @@ const policy="default-src 'self' capacitor:; script-src 'self'; style-src 'self'
 html=html.replace('<meta charset="utf-8">',`<meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${policy}">`);
 await writeFile(path.join(target,'index.html'),html);
 // Ship the current private pilot locally. No remote JS or server source enters the IPA.
+await import('../../integration/marketplace/build-assets.mjs');
 const marketTarget=path.join(target,'marketplace');
 await mkdir(marketTarget,{recursive:true});
 const marketHtml=await readFile(path.join(root,'marketplace/index.html'),'utf8');

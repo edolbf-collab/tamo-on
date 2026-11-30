@@ -215,5 +215,15 @@ test('Commercial plans: access, per-establishment billing, immutable portfolio, 
  await role(2);await change('off');
  await role(0,'service_role');
  assert.equal((await rpc('select public.receipt_provision_finish($1,$2,$3) ok',[id(20),claim.operation,id(99)])).ok,false);
+ await db.exec('reset role');
+ await db.exec(await readFile(new URL('../../integration/marketplace/supabase/migrations/20261130160000_receipt_plan_periods.sql',import.meta.url),'utf8'));
+ await role(2);await assert.rejects(change('request'),/RECEIPT_TERMS_REQUIRED/);
+ await db.exec('reset role');
+ const prices=()=>rpc('select private.receipt_plan_price($1,$2)::text current,private.receipt_plan_price($1,$3)::text upcoming',[id(20),dates.current,future]);
+ await db.query("update private.establishment_receipts set state='on' where venue_id=$1",[id(20)]);
+ assert.deepEqual(await prices(),{current:'219.90',upcoming:'299.90'});
+ await db.query("update private.receipt_plan_periods set effective_on=$2 where venue_id=$1",[id(20),dates.current]);
+ await db.query("update private.establishment_receipts set state='off' where venue_id=$1",[id(20)]);
+ assert.deepEqual(await prices(),{current:'299.90',upcoming:'219.90'});
  }finally{await db.close();}
 });

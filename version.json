@@ -1,11 +1,11 @@
 {
   "channel": "beta",
   "version": "1.0",
-  "build": 177,
+  "build": 178,
   "database": 152,
   "edge": 117,
   "mandatory": false,
-  "notes": "Comissão fixa por estabelecimento e recebimento opcional pelo aplicativo.",
-  "label": "Tâmo On 1.0 Build 177",
-  "integration": "177-R1"
+  "notes": "Planos Gestão e Gestão com Recebimentos, com mudança na virada do mês.",
+  "label": "Tâmo On 1.0 Build 178",
+  "integration": "178-R1"
 }

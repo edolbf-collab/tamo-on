@@ -14,20 +14,34 @@ const receiptLabels={off:'Desativado',requested:'Aguardando autorização',activ
 function receiptPanel(venue,data){
  if(!venue?.receipts)return '';
  const state=venue.receipts;
- const request=!data.readonly&&!data.admin&&state==='off';
- const approve=!data.readonly&&data.admin&&['requested','activating'].includes(state);
+ const ready=typeof venue.receiving==='boolean'&&Boolean(venue.next_month);
+ const active=venue.receiving===true;
+ const next=date(venue.next_month);
+ const scheduled=ready&&((state==='on'&&!active)||(state==='off'&&active));
+ const request=ready&&!scheduled&&!data.readonly&&!data.admin&&state==='off';
+ const disable=ready&&!data.readonly&&state!=='off';
+ const action=request?'request':'off';
+ const title=request?'Habilitar recebimentos':'Desabilitar recebimentos';
+ const current=active?'Gestão com Recebimentos · R$ 299,90':'Gestão · R$ 219,90';
+ const approve=ready&&!data.readonly&&data.admin&&['requested','activating'].includes(state);
  return `<section class="card" data-receipt-venue="${esc(venue.id)}"><h3>Receber pelo Tâmo On</h3>
- <p>${esc(venue.name)} · <strong>${esc(receiptLabels[state])}</strong></p>
- <p>Comissão fixa de R$ 300,00 por mês por estabelecimento. Pagamentos diretos são combinados com a arena.</p>
- ${request?`<details><summary>Solicitar ativação</summary><form data-receipt-form>
- <p>Abertura da subconta: R$ 12,90 uma vez. Escrow: R$ 9,90 por mês. O parceiro assume as tarifas por operação e a tarifa de R$ 19,90 por mês após mais de 180 dias sem movimentação.</p>
+ <p>${esc(venue.name)} · <strong>${ready?current:'Atualizando planos'}</strong></p>
+ <p>${scheduled?(active?'Desativação agendada para ':'Ativação agendada para ')+next:esc(receiptLabels[state])}</p>
+ ${['requested','activating'].includes(state)?`<p>Ativação prevista para ${next}, sujeita à aprovação da subconta e do escrow.</p>`:''}
+ ${request||disable?`<button type="button" class="button secondary" data-monthly="receipt-open">${title}</button>
+ <dialog data-receipt-dialog class="monthly-payment-dialog" aria-label="${title}"><form data-receipt-form data-action="${action}">
+ <h3>${title}</h3><p>Plano atual: ${current}. O funcionamento e o valor permanecem iguais até o fim do mês.</p>
+ ${request?`<p>A partir de ${next}, o plano passa a Gestão com Recebimentos por R$ 299,90 se o Asaas aprovar a subconta e o escrow até a virada. Uma aprovação posterior adia a mudança para o primeiro dia do mês seguinte à aprovação.</p>
+ <p>O parceiro assume as tarifas aplicáveis de abertura, manutenção, escrow, Pix e cartão do Asaas.</p>
  <label class="field">Tipo de empresa<select name="company" required><option value="">Selecione</option><option value="MEI">MEI</option><option value="LIMITED">Sociedade limitada</option><option value="INDIVIDUAL">Empresário individual</option><option value="ASSOCIATION">Associação</option></select></label>
  <label class="field">Faturamento mensal declarado (R$)<input required name="income" type="number" min="0.01" max="999999999999" step="0.01"></label>
- <label class="plan-check"><input required type="checkbox" name="terms">Aceito os custos e autorizo a criação da subconta e a ativação do escrow após a aprovação da administração.</label>
- <button type="submit" class="button primary">Solicitar recebimentos</button></form></details>`:''}
+ `:`<p>A partir de ${next}, o plano será Gestão por R$ 219,90. Novas reservas terão pagamento direto. As cobranças anteriores seguem seu fluxo. O desligamento não encerra a subconta nem as tarifas aplicáveis do Asaas.</p>`}
+ <label class="plan-check"><input required type="checkbox" name="terms">Li e entendi as regras desta alteração${request?' e autorizo a abertura da subconta e o escrow':''}.</label>
+ <button type="submit" class="button primary" disabled>Confirmar agendamento</button>
+ <button type="button" class="button ghost" data-monthly="receipt-close">Voltar</button></form></dialog>`:''}
  ${approve?`<button type="button" class="button primary" data-monthly="receipt-approve">${state==='requested'?'Autorizar ativação':'Consultar ativação'}</button>`:''}
  ${venue.opening_fee>0?`<p>Taxa única de abertura atribuída ao estabelecimento: ${money(venue.opening_fee)}. ${['RECEIVED','CONFIRMED'].includes(venue.fee_status)?'Paga.':!data.admin&&!data.readonly?(venue.fee_url&&/^https:\/\/sandbox\.asaas\.com\/i\/[a-zA-Z0-9_-]+$/.test(venue.fee_url)?`<a href="${esc(venue.fee_url)}" rel="noopener noreferrer" target="_blank">Pagar abertura pelo Pix</a>`:'<button type="button" class="button ghost" data-monthly="receipt-fee">Gerar Pix da abertura</button>'):''}</p>`:''}
- ${!data.readonly&&state!=='off'?`<details><summary>${state==='requested'?'Retirar solicitação':'Desligar recebimentos'}</summary><p>As novas reservas terão pagamento direto. As cobranças anteriores seguem o fluxo contratado. O escrow continua ativo se já tiver sido habilitado.</p><button type="button" class="button secondary" data-monthly="receipt-off">Confirmar</button></details>`:''}</section>`;
+ </section>`;
 }
 function mount(root,{rpc,invoke,identity,partnerId=null,onPlans=()=>{}}){
  const key=identity();let disposed=false,data=null,epoch=0,request=0,busy=false,timer=null,invoice=null,payment=null,opener=null,financeTimer=null,liveBusy=false,loading=false;
@@ -36,7 +50,7 @@ function mount(root,{rpc,invoke,identity,partnerId=null,onPlans=()=>{}}){
  const valid=()=>!disposed&&root.isConnected&&identity()===key;
  const message=e=>errors[e?.message]||'Não foi possível concluir a consulta. Atualize e tente novamente.';
  const status=t=>{if(valid())root.querySelector('[data-monthly-status]').textContent=t;};
- function close(){clearTimeout(timer);request++;invoice=null;payment=null;busy=false;const dialog=root.querySelector('dialog');dialog?.close();opener?.focus();}
+ function close(){clearTimeout(timer);request++;invoice=null;payment=null;busy=false;const dialog=root.querySelector('dialog[aria-labelledby="monthlyPaymentTitle"]');dialog?.close();opener?.focus();}
  function render(live=false){
   if(!live)close();
   const venues=data.venues||[],all=data.invoices||[];
@@ -57,7 +71,7 @@ function mount(root,{rpc,invoke,identity,partnerId=null,onPlans=()=>{}}){
    return;
   }
   root.innerHTML=markup;
-  root.querySelector('dialog').addEventListener('cancel',event=>{event.preventDefault();close();});
+  root.querySelector('dialog[aria-labelledby="monthlyPaymentTitle"]').addEventListener('cancel',event=>{event.preventDefault();close();});
  }
  async function load(sync=false){loading=true;const e=++epoch;close();if(!valid())return;root.innerHTML='<p data-monthly-status role="status">Carregando mensalidades…</p>';try{let result=await rpc('establishment_finance_read',{p_partner_id:partnerId});if(!valid()||e!==epoch)return;if(!Array.isArray(result?.invoices)||!Array.isArray(result?.venues))throw Error('Invalid response');let syncFailed=false;
  if(sync&&!result.readonly){const pending=result.invoices.filter(i=>i.provider_issued&&!i.simulated&&i.environment===(result.test_mode?'sandbox':'production')&&(!filters.venue||i.venue_id===filters.venue)&&(!filters.month||i.competence.slice(0,7)===filters.month));
@@ -70,10 +84,10 @@ function mount(root,{rpc,invoke,identity,partnerId=null,onPlans=()=>{}}){
   if(!valid()){dispose();return;}if(liveBusy)return;const e=epoch;
   try{
    // Preserve an open checkout, editing focus and active filters; pause hidden tabs.
-   if(document.hidden||loading||invoice||receiptBusy||root.querySelector('[data-receipt-venue] details[open]'))return;
+   if(document.hidden||loading||invoice||receiptBusy||root.querySelector('[data-receipt-dialog][open]'))return;
    liveBusy=true;
    const result=await rpc('establishment_finance_read',{p_partner_id:partnerId});
-   if(!valid()||e!==epoch||invoice||loading||document.hidden)return;
+   if(!valid()||e!==epoch||invoice||loading||document.hidden||root.querySelector('[data-receipt-dialog][open]'))return;
    if(!Array.isArray(result?.invoices)||!Array.isArray(result?.venues))throw Error('Invalid response');
    if(JSON.stringify(result)!==JSON.stringify(data)){
     const scope=d=>JSON.stringify([d?.venues,d?.admin,d?.readonly,d?.test_mode]);
@@ -109,33 +123,40 @@ function mount(root,{rpc,invoke,identity,partnerId=null,onPlans=()=>{}}){
    if(action==='approve'||action==='fee')result=await invoke('establishment-receipts',{venueId:id,action});
    else {
     const form=host.querySelector('[data-receipt-form]');
-    const args={p_venue_id:id,p_action:action};
+    if(!form?.reportValidity()||!form.elements.terms.checked)return;
+    const args={p_venue_id:id,p_action:action,p_terms:'receipt-plans-v2'};
     if(action==='request'){
      if(!form?.reportValidity())return;
-     Object.assign(args,{p_terms:'receipts-v1',p_income:Number(form.elements.income.value),p_company_type:form.elements.company.value});
+     Object.assign(args,{p_income:Number(form.elements.income.value),p_company_type:form.elements.company.value});
     }
     result=await rpc('establishment_receipt_change',args);
    }
-   if(valid()){await load();status(receiptLabels[result.state]||'Situação atualizada.');}
+   if(valid()){await load();status('Situação dos recebimentos atualizada.');}
   }catch(e){
    if(valid()){await load();status(e.message==='RECEIPT_CONFIGURATION_REQUIRED'?'Ativação pendente. A administração precisa conferir a configuração do Asaas e o prazo de retenção.':'Não foi possível concluir a alteração. Confira a situação antes de tentar novamente.');}
   }finally{receiptBusy=false;}
  }
  function receiptSubmit(e){
   if(!e.target.matches('[data-receipt-form]'))return;
-  e.preventDefault();changeReceipts(e.target.closest('[data-receipt-venue]'),'request');
+  e.preventDefault();changeReceipts(e.target.closest('[data-receipt-venue]'),e.target.dataset.action);
  }
  async function click(e){const button=e.target.closest('[data-monthly]');if(!button||!valid())return;const action=button.dataset.monthly;
+  if(action==='receipt-open'||action==='receipt-close'){
+   const dialog=button.closest('[data-receipt-venue]').querySelector('[data-receipt-dialog]');
+   if(action==='receipt-close')dialog.close();
+   else {dialog.querySelector('form').reset();dialog.querySelector('[type=submit]').disabled=true;dialog.showModal();}
+   return;
+  }
   if(action.startsWith('receipt-')){changeReceipts(button.closest('[data-receipt-venue]'),action.slice(8));return;}
   if(action==='refresh'){load(true);return;}if(action==='plans'){onPlans();return;}if(action==='all-months'){filters.month='';render();return;}
   if(action==='close'){close();return;}if(action==='back'){dialogContent();return;}
-  if(action==='pay'){if(busy||data.readonly||data.admin)return;invoice=data.invoices.find(i=>i.id===button.dataset.invoice);if(!invoice)return;opener=button;payment=null;dialogContent();root.querySelector('dialog').showModal();checkout();return;}
+  if(action==='pay'){if(busy||data.readonly||data.admin)return;invoice=data.invoices.find(i=>i.id===button.dataset.invoice);if(!invoice)return;opener=button;payment=null;dialogContent();root.querySelector('dialog[aria-labelledby="monthlyPaymentTitle"]').showModal();checkout();return;}
   if(action==='check'){checkout('refresh');return;}if(action==='balance-confirm'){confirm('balance');return;}if(action==='simulate-confirm'){confirm('simulate');return;}
   if(action==='balance'){checkout('balance',true);return;}
   if(action==='copy'){try{await navigator.clipboard.writeText(payment.pix.payload);if(valid()&&invoice)root.querySelector('[data-payment-status]').textContent='Código Pix copiado.';}catch{root.querySelector('[data-monthly-payload]')?.select();root.querySelector('[data-payment-status]').textContent='Selecione e copie o código acima.';}return;}
   if(action==='simulate'&&!busy&&invoice&&!data.readonly&&!data.admin){busy=true;button.disabled=true;const id=invoice.id,n=++request;try{await rpc('establishment_invoice_simulate',{p_invoice_id:id,p_method:button.dataset.method});if(valid()&&n===request){await load();status('Pagamento simulado registrado no histórico. Nenhum dinheiro real foi movimentado.');}}catch(error){if(valid()&&n===request){root.querySelector('[data-payment-status]').textContent=message(error);button.disabled=false;}}finally{if(n===request)busy=false;}}
  }
- function change(e){const name=e.target.name;if(!name?.startsWith('monthly-')||name==='monthly-sim-method')return;const field=name.slice(8);if(Object.hasOwn(filters,field)){filters[field]=e.target.value;render();}}
+ function change(e){if(e.target.name==='terms'&&e.target.closest('[data-receipt-form]')){e.target.form.querySelector('[type=submit]').disabled=!e.target.checked;return;}const name=e.target.name;if(!name?.startsWith('monthly-')||name==='monthly-sim-method')return;const field=name.slice(8);if(Object.hasOwn(filters,field)){filters[field]=e.target.value;render();}}
  function dispose(){if(disposed)return;close();disposed=true;epoch++;clearTimeout(financeTimer);document.removeEventListener('visibilitychange',onResume);global.removeEventListener('focus',onResume);observer.disconnect();root.removeEventListener('submit',receiptSubmit);root.removeEventListener('click',click);root.removeEventListener('change',change);root.replaceChildren();}
  const observer=new MutationObserver(()=>{if(!valid())dispose();});observer.observe(document.body,{childList:true,subtree:true});
  root.addEventListener('submit',receiptSubmit);root.addEventListener('click',click);root.addEventListener('change',change);document.addEventListener('visibilitychange',onResume);global.addEventListener('focus',onResume);load();scheduleLive();return {root,key,dispose};
