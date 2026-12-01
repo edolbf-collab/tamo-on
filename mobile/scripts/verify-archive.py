@@ -11,14 +11,14 @@ expected_build = sys.argv[2]
 if not re.fullmatch(r"[1-9][0-9]{0,3}(?:\.[0-9]{1,2}){0,2}", expected_build):
     raise SystemExit("Invalid build number")
 root = pathlib.Path(__file__).resolve().parents[2]
-release = json.loads((root / "version.json").read_text())
+native_version = json.loads((root / "mobile/package.json").read_text())["version"]
 apps = list((archive / "Products/Applications").glob("*.app"))
 assert len(apps) == 1, "Expected exactly one application"
 app = apps[0]
 with (app / "Info.plist").open("rb") as stream:
     info = plistlib.load(stream)
 assert info["CFBundleIdentifier"] == "br.app.tamoon"
-assert info["CFBundleShortVersionString"] == f"1.0.{release['build']}"
+assert info["CFBundleShortVersionString"] == native_version
 assert info["CFBundleVersion"] == expected_build
 assert info["CFBundleSupportedPlatforms"] == ["iPhoneOS"]
 assert info["UIDeviceFamily"] == [1]
