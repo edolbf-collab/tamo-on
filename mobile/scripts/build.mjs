@@ -30,7 +30,6 @@ for(const file of marketFiles){
  await mkdir(path.dirname(path.join(marketTarget,file)),{recursive:true});
  await cp(path.join(root,'marketplace',file),path.join(marketTarget,file));
 }
-await cp(path.join(root,'marketplace/assets/venues'),path.join(marketTarget,'assets/venues'),{recursive:true});
 await cp(path.join(root,'marketplace/assets/preview-icon.svg'),path.join(marketTarget,'assets/preview-icon.svg'));
 await writeFile(path.join(marketTarget,'index.html'),marketHtml
  .replace(/<link rel="manifest"[^>]+>/,'')

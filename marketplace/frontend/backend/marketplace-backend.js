@@ -82,7 +82,7 @@
         emit("auth", { authEvent: event });
         if (!session) {
           unsubscribeRealtime();
-          window.TamoonMarketplacePilot?.fail("Sua sessão de testes terminou. Volte à Comunidade para entrar novamente.");
+          window.TamoonMarketplacePilot?.fail("Sua sessão terminou. Volte à Comunidade para entrar novamente.");
         }
       });
       emit("ready");

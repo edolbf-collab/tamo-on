@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#0b1f17" id="marketplaceThemeColor">
-  <meta name="description" content="Marketplace do Tâmo On em ambiente de homologação, com backend de staging preparado para testes multiaparelho.">
+  <meta name="description" content="Consulte a agenda de quadras, reserve horários e acompanhe suas reservas no Tâmo On.">
   <title>Quadras e reservas · Tâmo On</title>
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="assets/preview-icon.svg" type="image/svg+xml">
@@ -28,9 +28,6 @@
 </head>
 <body class="pilot-locked">
   <section id="pilotGate" role="status" aria-live="polite"><span class="pilot-loader" aria-hidden="true"></span><h1>Quadras e reservas</h1><p id="pilotMessage">Conectando sua conta…</p><a href="/">Voltar à Comunidade</a><button id="pilotRetry" type="button" hidden>Tentar novamente</button></section>
-  <div class="sandbox-ribbon" role="status">
-    Teste privado · Pagamentos simulados
-  </div>
 
   <div class="app-shell">
     <header class="app-header">
@@ -55,7 +52,7 @@
           <span class="theme-button-label">Tema claro</span>
         </button>
         <button class="backend-status-button" id="openBackendStatus" type="button" aria-label="Status do backend" title="Status do backend"><span class="backend-dot" aria-hidden="true"></span><span class="backend-status-label">Backend</span></button>
-        <button class="icon-button" id="resetPreview" aria-label="Restaurar dados locais de homologação" title="Restaurar dados locais de homologação">↺</button>
+        <button class="icon-button" id="resetPreview" aria-label="Limpar dados locais" title="Limpar dados locais">↺</button>
         <button class="icon-button" id="openReleaseNotes" type="button" aria-label="Ajuda para quadras e reservas" title="Ajuda para quadras e reservas"><span aria-hidden="true">?</span><span class="marketplace-help-label">Ajuda</span></button>
       </div>
     </header>
@@ -82,7 +79,7 @@
     <form method="dialog" id="reservationForm">
       <div class="dialog-header">
         <div>
-          <span class="eyebrow">Reserva de teste</span>
+          <span class="eyebrow">Reserva</span>
           <h2 id="reservationTitle">Confirmar horário</h2>
         </div>
         <button class="icon-button" value="cancel" formnovalidate aria-label="Fechar">×</button>
@@ -192,7 +189,7 @@
       <div class="summary-card" id="cancellationSummary"></div>
       <div class="cancellation-warning" role="note">
         <strong>Antes de continuar</strong>
-        <p id="cancellationWarningText">Esta ação seguirá a regra aplicável ao responsável pelo cancelamento. No staging, compensações financeiras reais permanecem desativadas.</p>
+        <p id="cancellationWarningText">Esta ação seguirá a regra aplicável ao responsável pelo cancelamento.</p>
         <ul id="cancellationImpactList"></ul>
       </div>
       <label class="field full">
@@ -312,10 +309,9 @@
         <h3>Converse com o parceiro</h3><p>Quando o chat estiver disponível na reserva, use-o para combinar detalhes. Pedidos de remarcação devem seguir as opções apresentadas no próprio aplicativo.</p>
         <h3>Cancelamentos</h3><p>Abra os detalhes da reserva e consulte as condições exibidas antes de confirmar um cancelamento. As opções dependem da situação e do prazo da reserva.</p>
         <h3>Seu grupo continua aqui</h3><p>Use <strong>Voltar</strong> para retornar à Comunidade com sua conta conectada. Reservas vinculadas ao grupo são atualizadas automaticamente quando o estado muda.</p>
-        <p><a href="/legal/privacidade-v1.2.html#piloto-marketplace" target="_blank" rel="noopener">Como seus dados são usados no piloto de reservas</a></p>
-        <p class="callout"><strong>Ambiente de testes:</strong> os pagamentos desta etapa são simulados. Siga somente as instruções de sandbox apresentadas no aplicativo.</p>
+        <p><a href="/legal/privacidade-v1.2.html#piloto-marketplace" target="_blank" rel="noopener">Como seus dados são usados nas reservas</a></p>
       </div>
-      <details id="pilotDiagnostics" hidden><summary>Diagnóstico do grupo de teste</summary><section class="pilot-sync-bar" hidden><span id="pilotSyncStatus" role="status">Atualização automática ativa</span><button id="pilotSync" class="button secondary" type="button">Tentar sincronização agora</button><a href="/?pilot=reservas">Resumo do grupo na Comunidade</a></section></details>
+      <details id="pilotDiagnostics" hidden><summary>Sincronização do grupo</summary><section class="pilot-sync-bar" hidden><span id="pilotSyncStatus" role="status">Atualização automática ativa</span><button id="pilotSync" class="button secondary" type="button">Tentar sincronização agora</button><a href="/?pilot=reservas">Resumo do grupo na Comunidade</a></section></details>
       <button class="button primary full" value="cancel" formnovalidate>Entendi</button>
     </form>
   </dialog>
@@ -325,6 +321,6 @@
 
   <script src="/supabase-config.js?v=0.3.3"></script>
   <script src="/marketplace-access.js?v=beta167r1"></script>
-  <script src="pilot-entry.js?v=167r1"></script>
+  <script src="pilot-entry.js?v=178r2"></script>
 </body>
 </html>

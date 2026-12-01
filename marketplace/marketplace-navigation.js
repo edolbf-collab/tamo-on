@@ -9,7 +9,6 @@
     const preferences=document.getElementById('marketplaceMenuPreferences');
     const closeButton=document.getElementById('closeMarketplaceMenu');
     const header=document.querySelector('.app-header');
-    const ribbon=document.querySelector('.sandbox-ribbon');
     const mobile=window.matchMedia('(max-width: 980px)');
     if(!button||!dialog||!links||!preferences||!header)return {update(){}};
     const controls=['toggleNotificationSound','toggleMarketplaceTheme','openReleaseNotes'].map(id=>{
@@ -22,7 +21,6 @@
     let enabled=false, currentTitle='', scrollState=null;
     const available=()=>enabled&&!document.body.classList.contains('pilot-locked')&&!document.body.classList.contains('pilot-leaving');
     function measure() {
-      document.documentElement.style.setProperty('--marketplace-ribbon-height',(ribbon?.getBoundingClientRect().height||0)+'px');
       if(!scrollState)dialog.style.setProperty('--marketplace-menu-top',Math.max(0,header.getBoundingClientRect().bottom)+'px');
     }
     function release(restoreFocus=true) {
@@ -90,7 +88,6 @@
     mobile.addEventListener('change',syncViewport);
     window.addEventListener('resize',measure);
     window.addEventListener('pagehide',()=>close(false));
-    if(window.ResizeObserver&&ribbon)new ResizeObserver(measure).observe(ribbon);
     new MutationObserver(syncAccess).observe(document.body,{attributes:true,attributeFilter:['class']});
     button.hidden=false;
     document.body.classList.add('marketplace-navigation-ready');

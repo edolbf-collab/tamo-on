@@ -12,8 +12,13 @@
   let interval=null,refreshing=false,closed=false;
   const clear=()=>{if(closed)return;closed=true;clearInterval(interval);dialog.removeEventListener('close',clear);body.querySelectorAll('input,textarea').forEach(x=>x.value='');body.replaceChildren();};
   cleanup=clear;dialog.addEventListener('close',clear,{once:true});
+  // Existing Pix responses come from the sandbox-only issuer.
+  const environment=result.environment ?? 'sandbox';
+  if(!['sandbox','production'].includes(environment))throw new Error('PIX_QR_INVALID');
+  const sandbox=environment==='sandbox';
+  const notice=sandbox?'<p class="muted">Pix de teste do Asaas. Use apenas no Sandbox, sem dinheiro real.</p>':'';
   if(result.mode==='asaas_pix_payer_required'){
-   body.innerHTML=`<p>Informe os dados do pagador para gerar o Pix. O endereço não é necessário.</p><div class="inline-pix-payer"><label>Nome completo<input name="pixPayerName" autocomplete="name" maxlength="120" required value="${esc(result.payerName)}"></label><label>CPF ou CNPJ<input name="pixPayerTaxId" inputmode="numeric" autocomplete="off" maxlength="18" required placeholder="Somente números"></label><p class="muted">Os dados são enviados ao Asaas para identificar o pagamento.</p><button class="button primary" type="button" data-pix-generate>Gerar Pix</button></div>`;
+   body.innerHTML=`${notice}<p>Informe os dados do pagador para gerar o Pix. O endereço não é necessário.</p><div class="inline-pix-payer"><label>Nome completo<input name="pixPayerName" autocomplete="name" maxlength="120" required value="${esc(result.payerName)}"></label><label>CPF ou CNPJ<input name="pixPayerTaxId" inputmode="numeric" autocomplete="off" maxlength="18" required placeholder="Somente números"></label><p class="muted">Os dados são enviados ao Asaas para identificar o pagamento.</p><button class="button primary" type="button" data-pix-generate>Gerar Pix</button></div>`;
    const button=body.querySelector('[data-pix-generate]'),name=body.querySelector('[name=pixPayerName]'),tax=body.querySelector('[name=pixPayerTaxId]');
    const generate=async()=>{if(button.disabled||!current())return;if(!name.reportValidity()||!tax.reportValidity())return;
     const payer={name:name.value.trim(),cpfCnpj:tax.value.trim()};button.disabled=true;tax.value='';
@@ -29,7 +34,7 @@
    ||!Number.isFinite(Date.parse(result.dueAt))||!Number.isFinite(Date.parse(result.serverNow)))throw new Error('PIX_QR_INVALID');
   const remaining=Math.max(0,Date.parse(result.dueAt)-Date.parse(result.serverNow));
   const deadline=receivedAt+remaining;
-  body.innerHTML=`<div class="inline-pix"><p class="inline-pix-total"><strong>${esc(reservation.id)} · ${esc(money(Number(result.amount)))}</strong><br><span>${reservation.pixSplit?'Sua cota Pix':'Pagamento integral por Pix'}</span></p><p>Prazo restante da reserva: <strong data-pix-clock></strong></p><div data-pix-payment><img class="inline-pix-qr" alt="QR Code para pagamento por Pix no Sandbox" src="data:image/png;base64,${result.encodedImage}"><label>Pix Copia e Cola<textarea readonly rows="3" aria-label="Pix Copia e Cola">${esc(result.payload)}</textarea></label><button class="button primary full" type="button" data-pix-copy>Copiar código Pix</button><p class="inline-pix-copy-feedback" role="status" aria-live="polite" aria-atomic="true" data-pix-copy-feedback></p></div><p role="status" aria-live="polite" data-pix-status>Aguardando a confirmação do pagamento.</p><p class="muted">${reservation.pixSplit?'Somente a sua cota será paga. A reserva será confirmada quando o total for recolhido.':'A reserva será atualizada após a confirmação do pagamento.'}</p><p class="muted">Ambiente de homologação Asaas. Não utilize dinheiro real.</p></div>`;
+  body.innerHTML=`<div class="inline-pix"><p class="inline-pix-total"><strong>${esc(reservation.id)} · ${esc(money(Number(result.amount)))}</strong><br><span>${reservation.pixSplit?'Sua cota Pix':'Pagamento integral por Pix'}</span></p><p>Prazo restante da reserva: <strong data-pix-clock></strong></p><div data-pix-payment><img class="inline-pix-qr" alt="${sandbox?'QR Code Pix de teste do Asaas':'QR Code para pagamento por Pix'}" src="data:image/png;base64,${result.encodedImage}"><label>Pix Copia e Cola<textarea readonly rows="3" aria-label="Pix Copia e Cola">${esc(result.payload)}</textarea></label><button class="button primary full" type="button" data-pix-copy>Copiar código Pix</button><p class="inline-pix-copy-feedback" role="status" aria-live="polite" aria-atomic="true" data-pix-copy-feedback></p></div><p role="status" aria-live="polite" data-pix-status>Aguardando a confirmação do pagamento.</p><p class="muted">${reservation.pixSplit?'Somente a sua cota será paga. A reserva será confirmada quando o total for recolhido.':'A reserva será atualizada após a confirmação do pagamento.'}</p>${notice}</div>`;
   const code=body.querySelector('textarea'),button=body.querySelector('[data-pix-copy]'),status=body.querySelector('[data-pix-status]'),clock=body.querySelector('[data-pix-clock]'),payment=body.querySelector('[data-pix-payment]');
   const copyFeedback=body.querySelector('[data-pix-copy-feedback]');
   const canShowCopy=()=>!closed&&current()&&button.isConnected&&performance.now()<deadline;
@@ -37,7 +42,7 @@
    button.disabled=true;button.textContent='Copiando…';copyFeedback.textContent='';
    try{
     await navigator.clipboard.writeText(code.value);
-    if(canShowCopy()){button.textContent='Código Pix copiado!';copyFeedback.textContent='Cole o código no aplicativo do seu banco para pagar.';}
+    if(canShowCopy()){button.textContent='Código Pix copiado!';copyFeedback.textContent=sandbox?'Use o código apenas no Asaas Sandbox.':'Cole o código no aplicativo do seu banco para pagar.';}
    } catch {
     if(canShowCopy()){button.textContent='Copiar código Pix';code.focus();code.select();copyFeedback.textContent='Não foi possível copiar automaticamente. Copie o código selecionado.';}
    } finally {if(button.isConnected)button.disabled=false;}
@@ -312,7 +317,7 @@ window.TAMO_ON_MARKETPLACE_BACKEND_CONFIG = Object.freeze({
         emit("auth", { authEvent: event });
         if (!session) {
           unsubscribeRealtime();
-          window.TamoonMarketplacePilot?.fail("Sua sessão de testes terminou. Volte à Comunidade para entrar novamente.");
+          window.TamoonMarketplacePilot?.fail("Sua sessão terminou. Volte à Comunidade para entrar novamente.");
         }
       });
       emit("ready");
@@ -361,7 +366,7 @@ window.TAMO_ON_MARKETPLACE_BACKEND_CONFIG = Object.freeze({
     window.TamoonMarketplacePilot?.leave();
   }
 
-  const readonlyRpcNames = new Set(["establishment_plans_read","establishment_finance_read","marketplace_metrics","marketplace_financial_period","marketplace_financial_receipts","reservation_payment_audit","partner_readonly_status","partner_readonly_bootstrap","monthly_link_request_messages","occurrence_transfer_available_slots","occurrence_transfer_conversation","community_marketplace_notifications","admin_search_reservations","reservation_cancellation_preview"]);
+  const readonlyRpcNames = new Set(["reservation_receipt_mode","establishment_plans_read","establishment_finance_read","marketplace_metrics","marketplace_financial_period","marketplace_financial_receipts","reservation_payment_audit","partner_readonly_status","partner_readonly_bootstrap","monthly_link_request_messages","occurrence_transfer_available_slots","occurrence_transfer_conversation","community_marketplace_notifications","admin_search_reservations","reservation_cancellation_preview"]);
 
   async function assertWritable() {
     const c=requireClient();
@@ -413,8 +418,22 @@ window.TAMO_ON_MARKETPLACE_BACKEND_CONFIG = Object.freeze({
     if (!readonlyRpcNames.has(name)) await assertWritable();
     const c = requireClient();
     const { data, error } = await c.rpc(name, args);
-    if (error) throw error;
-    return data;
+    if (!error) return data;
+    // During the web rollout PostgREST may still expose the previous API.
+    // Only a missing endpoint is safe to retry. A timeout may have created the booking.
+    if (error.code === "PGRST202" && String(error.message).includes("public." + name + "(")) {
+      if (name === "reservation_receipt_mode") return "legacy";
+      if (args.p_expected === "legacy" && name === "book_with_receipt_mode") {
+        const request = { slotId: args.p_slot, groupId: args.p_group, eventId: args.p_event,
+          createEvent: args.p_create_event, policyVersion: args.p_policy, policyAccepted: args.p_accepted };
+        return args.p_monthly ? contractDirectMonthlyPrebooking(request) : createReservationPrebooking(request);
+      }
+      if (args.p_expected === "legacy" && name === "book_cycle_with_receipt_mode") {
+        return activateMonthlyCyclePrebooking({ monthlyCycleId: args.p_cycle, expectedTotal: args.p_total,
+          policyVersion: args.p_policy, policyAccepted: args.p_accepted });
+      }
+    }
+    throw error;
   }
 
   // Keep the database pool available for other clients during a full refresh.
@@ -2039,7 +2058,6 @@ window.TAMO_ON_MARKETPLACE_BACKEND_CONFIG = Object.freeze({
     const preferences=document.getElementById('marketplaceMenuPreferences');
     const closeButton=document.getElementById('closeMarketplaceMenu');
     const header=document.querySelector('.app-header');
-    const ribbon=document.querySelector('.sandbox-ribbon');
     const mobile=window.matchMedia('(max-width: 980px)');
     if(!button||!dialog||!links||!preferences||!header)return {update(){}};
     const controls=['toggleNotificationSound','toggleMarketplaceTheme','openReleaseNotes'].map(id=>{
@@ -2052,7 +2070,6 @@ window.TAMO_ON_MARKETPLACE_BACKEND_CONFIG = Object.freeze({
     let enabled=false, currentTitle='', scrollState=null;
     const available=()=>enabled&&!document.body.classList.contains('pilot-locked')&&!document.body.classList.contains('pilot-leaving');
     function measure() {
-      document.documentElement.style.setProperty('--marketplace-ribbon-height',(ribbon?.getBoundingClientRect().height||0)+'px');
       if(!scrollState)dialog.style.setProperty('--marketplace-menu-top',Math.max(0,header.getBoundingClientRect().bottom)+'px');
     }
     function release(restoreFocus=true) {
@@ -2120,7 +2137,6 @@ window.TAMO_ON_MARKETPLACE_BACKEND_CONFIG = Object.freeze({
     mobile.addEventListener('change',syncViewport);
     window.addEventListener('resize',measure);
     window.addEventListener('pagehide',()=>close(false));
-    if(window.ResizeObserver&&ribbon)new ResizeObserver(measure).observe(ribbon);
     new MutationObserver(syncAccess).observe(document.body,{attributes:true,attributeFilter:['class']});
     button.hidden=false;
     document.body.classList.add('marketplace-navigation-ready');
@@ -2660,7 +2676,7 @@ function mount(root,{rpc,identity,admin=false,partnerId=null}){
  const heat=offered.slice().sort((a,b)=>b.occupancy-a.occupancy||b.booked-a.booked||a.weekday-b.weekday||a.hour-b.hour).slice(0,10);
  const quiet=offered.slice().sort((a,b)=>a.occupancy-b.occupancy||(b.available-b.booked)-(a.available-a.booked)||a.weekday-b.weekday||a.hour-b.hour).slice(0,10);
  const scheduleTable=(title,items,kind)=>`<article class="card metrics-${kind}"><h2>${title}</h2><p class="metrics-note">Até dez faixas por dia da semana e hora, considerando apenas a agenda ofertada.</p><div class="metrics-scroll"><table class="metrics-table"><thead><tr><th>Faixa</th><th>Ocupação</th><th>Reservadas / ofertadas</th></tr></thead><tbody>${items.map(x=>`<tr><td>${days[x.weekday]} · ${String(x.hour).padStart(2,'0')}h</td><td>${pct(x.occupancy)}</td><td>${num(x.booked)} / ${num(x.available)} h</td></tr>`).join('')||'<tr><td colspan="3">Sem agenda no mês.</td></tr>'}</tbody></table></div></article>`;
- results().innerHTML=`${d.test_mode?'<div class="metrics-test"><strong>Ambiente de testes</strong><br>Estes indicadores incluem os registros fictícios usados na homologação.</div>':''}
+ results().innerHTML=`${d.test_mode?'<div class="metrics-test"><strong>Ambiente de testes</strong><br>Neste ambiente, pagamentos de teste não movimentam dinheiro real.</div>':''}
  <div class="metrics-heading"><h2>Visão do período</h2><span class="metrics-note">${date(c.from)} a ${date(c.to)}</span></div>
  <p class="metrics-note">Comparação: ${date(p.from)} a ${date(p.to)} · mês anterior completo. Horários de Brasília.</p>
  <p class="metrics-note">${d.month_open?'Mês em andamento: inclui dias e horários ainda em aberto. Os números podem mudar até o encerramento do mês.':'Mês encerrado: análise de todos os dias do mês selecionado.'}</p>
@@ -2734,14 +2750,14 @@ function mount(root,{rpc,identity,partnerId=null,onFinance=()=>{}}){
  const p=v.plan,edit=data.admin&&p?.state!=='ready',imports=v.initial_imports||[];
  const month=p?.starts_on?.slice(0,7)||new Date(Date.UTC(Number(data.today.slice(0,4)),Number(data.today.slice(5,7))-(data.today.endsWith('-01')?1:0),1)).toISOString().slice(0,7);
  const year=Number(month.slice(0,4));
- host.innerHTML=`<section class="card"><h2>${esc(v.name)}</h2><p>${esc(v.address)} · ${esc(v.spaces)} quadra(s) / espaço(s)</p><div class="plan-summary"><div><span>Mensalidade</span><strong>${money(p?.monthly_value??300)}</strong></div><div><span>Carteira inicial</span><strong>0%</strong></div><div><span>Novos grupos</span><strong>5%</strong></div></div><p>Uma mensalidade por estabelecimento físico, independentemente da quantidade de quadras. Unidades em endereços diferentes têm planos separados, mesmo com o mesmo CNPJ. As tarifas de pagamento são do parceiro.</p><p><strong>${p?.state==='ready'?'Carteira inicial fechada · início em '+date(p.starts_on):p?'Plano em preparação':'Plano ainda não configurado'}</strong></p><p>A primeira mensalidade vence no dia 01 de início. As seguintes vencem no sexto dia útil: segunda a sexta, descontando feriados nacionais e os cadastrados para este estabelecimento.</p></section>
+ host.innerHTML=`<section class="card"><h2>${esc(v.name)}</h2><p>${esc(v.address)} · ${esc(v.spaces)} quadra(s) / espaço(s)</p><div class="plan-summary"><div><span>Mensalidade do plano</span><strong>${money(p?.monthly_value??219.90)}</strong></div><div><span>Percentual para novos grupos</span><strong>${p?esc(p.new_group_rate)+"%":"A definir"}</strong></div></div><p>Uma mensalidade por estabelecimento físico, independentemente da quantidade de quadras. Unidades em endereços diferentes têm planos separados, mesmo com o mesmo CNPJ. As tarifas de pagamento são do parceiro.</p><p><strong>${p?.state==='ready'?'Carteira inicial fechada · início em '+date(p.starts_on):p?'Plano em preparação':'Plano ainda não configurado'}</strong></p><p>A primeira mensalidade vence no dia 01 de início. As seguintes vencem no sexto dia útil: segunda a sexta, descontando feriados nacionais e os cadastrados para este estabelecimento.</p></section>
  <section class="card"><h2>${p?.state==='ready'?'Importados preservados na carteira inicial':'Pré-vínculos da carteira inicial'}</h2><p>${p?.state==='ready'?'O fechamento comercial está concluído. As associações pendentes continuam dependendo do responsável pelo grupo.':'Os registros abaixo serão incluídos no fechamento. Não é necessário aguardar a confirmação dos responsáveis.'}</p><div class="plan-groups">${imports.map(i=>`<p><strong>${esc(i.label)}</strong><small>${esc(weekdays[i.weekday]||'')} · ${esc(String(i.start_time).slice(0,5))}–${esc(String(i.end_time).slice(0,5))} · ${esc(importLabels[i.state]||i.state)}</small><small>Código da importação: ${esc(i.id)}</small></p>`).join('')||'<p>Nenhum pré-vínculo nesta carteira.</p>'}</div></section>
  ${data.admin?`<form class="card plan-form"><h2>${edit?'Preparar operação':'Calendário de vencimentos'}</h2>
  ${edit?`<label class="field"><span>Mês de início</span><input name="start" type="month" required value="${esc(month)}"></label><h3>Grupos da carteira inicial</h3><p>Selecione os grupos já identificados que atendem neste estabelecimento. Os pré-vínculos pendentes listados nesta tela e serão preservados no fechamento, mesmo sem aceite do responsável.</p><button type="button" class="button ghost" data-plan="suggest">Selecionar vínculos já importados</button><div class="plan-groups">${data.group_options.map(g=>`<label><input type="checkbox" name="group" value="${esc(g.id)}" ${v.groups.some(x=>x.id===g.id)?'checked':''}><span>${esc(g.name)}<small>Código: ${esc(g.id)}</small></span></label>`).join('')||'<p>Nenhum grupo cadastrado. Os pré-vínculos importados podem ser preservados sem associação confirmada.</p>'}</div>`:`<p>Carteira preservada: ${v.groups.length} grupo(s). O calendário pode ser revisado sem mudar a classificação dos grupos.</p>`}
  <label class="field"><span>Ano do calendário</span><input name="year" type="number" min="${Number(data.today.slice(0,4))}" max="${Number(data.today.slice(0,4))+3}" required value="${year}"></label>
  <label class="field"><span>Feriados locais e dias sem expediente bancário</span><textarea name="holidays" rows="4" placeholder="Uma data por linha: AAAA-MM-DD">${esc((p?.holidays||[]).filter(d=>d.startsWith(year+'-')).join('\n'))}</textarea></label><p class="plan-note">Feriados nacionais fixos já são considerados. Inclua os feriados estaduais, municipais e bancários móveis aplicáveis ao estabelecimento.</p>
  <label class="plan-check"><input name="reviewed" type="checkbox" required>Conferi o calendário deste ano e os dados acima.</label><button class="button primary" type="submit">${edit?'Salvar preparação':'Salvar calendário'}</button>
- </form>${edit&&p?`<section class="card"><h3>Fechar a carteira inicial</h3><p>Confira os grupos e pré-vínculos importados deste estabelecimento. O fechamento preserva esses registros e prepara a primeira mensalidade, mesmo com associações pendentes. Quando o responsável aceitar o vínculo, o grupo manterá 0% de comissão. Importações feitas após o fechamento não entram nessa carteira. O início depende do pagamento da primeira mensalidade.</p><label class="plan-check"><input type="checkbox" name="freeze">Conferi os grupos e pré-vínculos que compõem a carteira inicial, incluindo os pendentes de aceite.</label><button class="button primary" data-plan="activate">Fechar carteira inicial</button></section>`:''}`:''}
+ </form>${edit&&p?`<section class="card"><h3>Fechar a carteira inicial</h3><p>Confira os grupos e pré-vínculos importados deste estabelecimento. O fechamento preserva esses registros e prepara a primeira mensalidade, mesmo com associações pendentes. O aceite do vínculo fica a cargo do responsável pelo grupo. Importações feitas após o fechamento não entram nessa carteira. O início depende do pagamento da primeira mensalidade.</p><label class="plan-check"><input type="checkbox" name="freeze">Conferi os grupos e pré-vínculos que compõem a carteira inicial, incluindo os pendentes de aceite.</label><button class="button primary" data-plan="activate">Fechar carteira inicial</button></section>`:''}`:''}
  <section class="card"><h2>Grupos incluídos na mensalidade</h2><div class="plan-groups">${v.groups.map(g=>`<p><strong>${esc(g.name)}</strong><small>Código: ${esc(g.id)}</small></p>`).join('')||'<p>Nenhum grupo incluído.</p>'}</div></section>
  <section class="card"><h2>Mensalidades do estabelecimento</h2>${data.admin?'<p>O parceiro inicia o pagamento pela própria conta, em Financeiro → Mensalidades Tâmo On. A Administração acompanha a situação e o histórico.</p>':''}<button class="button secondary" data-plan="finance">Abrir mensalidades no Financeiro</button><p>As mensalidades Tâmo On são separadas dos valores das reservas. A emissão automática no Asaas será habilitada após a validação da conta emissora.</p>
  ${v.invoices.map(i=>`<article class="plan-invoice"><div><strong>${esc(i.competence.slice(0,7).split('-').reverse().join('/'))} · ${money(i.amount)}</strong><small>Vencimento: ${date(i.due_on)} · ${esc(labels[i.status]||i.status)}${i.simulated?' · Simulação':i.environment==='sandbox'?' · Teste Asaas':''}</small></div>${i.invoice_url&&/^https:\/\/(www\.|sandbox\.)?asaas\.com\//.test(i.invoice_url)?`<a class="button ghost" href="${esc(i.invoice_url)}" target="_blank" rel="noopener noreferrer">Abrir cobrança</a>`:''}</article>`).join('')||'<p>A cobrança inicial será preparada após o fechamento da carteira.</p>'}
@@ -2786,23 +2802,58 @@ const errors={PLAN_SESSION_REQUIRED:'Entre novamente para continuar.',PLAN_READ_
 const unpaid=i=>!['paid','cancelled','refunded'].includes(i.status);
 const overdue=(i,today)=>unpaid(i)&&i.due_on<today;
 function summarize(invoices,today){const sum=rows=>rows.reduce((n,i)=>n+Math.round(Number(i.amount)*100),0)/100;return {paid:sum(invoices.filter(i=>i.status==='paid')),open:sum(invoices.filter(unpaid)),overdue:sum(invoices.filter(i=>overdue(i,today)))};}
+const receiptLabels={off:'Desativado',requested:'Aguardando autorização',activating:'Em ativação',on:'Ativo'};
+function receiptPanel(venue,data){
+ if(!venue?.receipts)return '';
+ const state=venue.receipts;
+ const ready=typeof venue.receiving==='boolean'&&Boolean(venue.next_month);
+ const active=venue.receiving===true;
+ const next=date(venue.next_month);
+ const scheduled=ready&&((state==='on'&&!active)||(state==='off'&&active));
+ const request=ready&&!scheduled&&!data.readonly&&!data.admin&&state==='off';
+ const disable=ready&&!data.readonly&&state!=='off';
+ const action=request?'request':'off';
+ const title=request?'Habilitar recebimentos':'Desabilitar recebimentos';
+ const current=active?'Gestão com Recebimentos · R$ 299,90':'Gestão · R$ 219,90';
+ const approve=ready&&!data.readonly&&data.admin&&['requested','activating'].includes(state);
+ return `<section class="card" data-receipt-venue="${esc(venue.id)}"><h3>Receber pelo Tâmo On</h3>
+ <p>${esc(venue.name)} · <strong>${ready?current:'Atualizando planos'}</strong></p>
+ <p>${scheduled?(active?'Desativação agendada para ':'Ativação agendada para ')+next:esc(receiptLabels[state])}</p>
+ ${['requested','activating'].includes(state)?`<p>Ativação prevista para ${next}, sujeita à aprovação da subconta e do escrow.</p>`:''}
+ ${request||disable?`<button type="button" class="button secondary" data-monthly="receipt-open">${title}</button>
+ <dialog data-receipt-dialog class="monthly-payment-dialog" aria-label="${title}"><form data-receipt-form data-action="${action}">
+ <h3>${title}</h3><p>Plano atual: ${current}. O funcionamento e o valor permanecem iguais até o fim do mês.</p>
+ ${request?`<p>A partir de ${next}, o plano passa a Gestão com Recebimentos por R$ 299,90 se o Asaas aprovar a subconta e o escrow até a virada. Uma aprovação posterior adia a mudança para o primeiro dia do mês seguinte à aprovação.</p>
+ <p>O parceiro assume as tarifas aplicáveis de abertura, manutenção, escrow, Pix e cartão do Asaas.</p>
+ <label class="field">Tipo de empresa<select name="company" required><option value="">Selecione</option><option value="MEI">MEI</option><option value="LIMITED">Sociedade limitada</option><option value="INDIVIDUAL">Empresário individual</option><option value="ASSOCIATION">Associação</option></select></label>
+ <label class="field">Faturamento mensal declarado (R$)<input required name="income" type="number" min="0.01" max="999999999999" step="0.01"></label>
+ `:`<p>A partir de ${next}, o plano será Gestão por R$ 219,90. Novas reservas terão pagamento direto. As cobranças anteriores seguem seu fluxo. O desligamento não encerra a subconta nem as tarifas aplicáveis do Asaas.</p>`}
+ <label class="plan-check"><input required type="checkbox" name="terms">Li e entendi as regras desta alteração${request?' e autorizo a abertura da subconta e o escrow':''}.</label>
+ <button type="submit" class="button primary" disabled>Confirmar agendamento</button>
+ <button type="button" class="button ghost" data-monthly="receipt-close">Voltar</button></form></dialog>`:''}
+ ${approve?`<button type="button" class="button primary" data-monthly="receipt-approve">${state==='requested'?'Autorizar ativação':'Consultar ativação'}</button>`:''}
+ ${venue.opening_fee>0?`<p>Taxa única de abertura atribuída ao estabelecimento: ${money(venue.opening_fee)}. ${['RECEIVED','CONFIRMED'].includes(venue.fee_status)?'Paga.':!data.admin&&!data.readonly?(venue.fee_url&&/^https:\/\/sandbox\.asaas\.com\/i\/[a-zA-Z0-9_-]+$/.test(venue.fee_url)?`<a href="${esc(venue.fee_url)}" rel="noopener noreferrer" target="_blank">Pagar abertura pelo Pix</a>`:'<button type="button" class="button ghost" data-monthly="receipt-fee">Gerar Pix da abertura</button>'):''}</p>`:''}
+ </section>`;
+}
 function mount(root,{rpc,invoke,identity,partnerId=null,onPlans=()=>{}}){
  const key=identity();let disposed=false,data=null,epoch=0,request=0,busy=false,timer=null,invoice=null,payment=null,opener=null,financeTimer=null,liveBusy=false,loading=false;
+ let receiptBusy=false;
  let filters={venue:'',month:'',status:'all',environment:''};
  const valid=()=>!disposed&&root.isConnected&&identity()===key;
  const message=e=>errors[e?.message]||'Não foi possível concluir a consulta. Atualize e tente novamente.';
  const status=t=>{if(valid())root.querySelector('[data-monthly-status]').textContent=t;};
- function close(){clearTimeout(timer);request++;invoice=null;payment=null;busy=false;const dialog=root.querySelector('dialog');dialog?.close();opener?.focus();}
+ function close(){clearTimeout(timer);request++;invoice=null;payment=null;busy=false;const dialog=root.querySelector('dialog[aria-labelledby="monthlyPaymentTitle"]');dialog?.close();opener?.focus();}
  function render(live=false){
   if(!live)close();
   const venues=data.venues||[],all=data.invoices||[];
   const rows=all.filter(i=>i.environment===filters.environment&&(!filters.venue||i.venue_id===filters.venue)&&(!filters.month||i.competence.slice(0,7)===filters.month));
   const totals=summarize(rows,data.today),visible=rows.filter(i=>filters.status==='all'||(filters.status==='open'?unpaid(i):filters.status==='overdue'?overdue(i,data.today):i.status===filters.status));
   const markup=`<section class="commercial-plans monthly-finance"><div class="section-heading"><div><h2>Mensalidades Tâmo On</h2><p>Histórico por estabelecimento. Valores separados das reservas e comissões.</p></div><button class="button ghost" data-monthly="plans">Consultar planos</button></div>
-   ${data.test_mode?'<p class="callout">Ambiente de testes. Simulações e pagamentos no Asaas Sandbox não movimentam dinheiro real.</p>':''}${data.admin?'<p class="callout">A Administração acompanha as mensalidades. O pagamento deve ser iniciado pelo responsável financeiro na conta do parceiro.</p>':''}${data.readonly?'<p class="callout">Visualização como parceiro · somente consulta.</p>':''}
+   ${filters.environment==='sandbox'?'<p class="callout">As cobranças deste ambiente usam o Asaas Sandbox e não movimentam dinheiro real.</p>':''}${data.admin?'<p class="callout">A Administração acompanha as mensalidades. O pagamento deve ser iniciado pelo responsável financeiro na conta do parceiro.</p>':''}${data.readonly?'<p class="callout">Visualização como parceiro · somente consulta.</p>':''}
    <div class="plan-toolbar"><label class="field"><span>Estabelecimento</span><select name="monthly-venue"><option value="">Todos os estabelecimentos</option>${venues.map(v=>`<option value="${esc(v.id)}" ${filters.venue===v.id?'selected':''}>${esc(v.partner)} · ${esc(v.name)}</option>`).join('')}</select></label><label class="field"><span>Mês de referência</span><input type="month" name="monthly-month" value="${esc(filters.month)}"></label><label class="field"><span>Situação</span><select name="monthly-status">${[['all','Todas'],['open','Em aberto (inclui vencidas)'],['overdue','Vencidas'],['paid','Pagas'],['cancelled','Canceladas'],['refunded','Devolvidas']].map(([v,t])=>`<option value="${v}" ${filters.status===v?'selected':''}>${t}</option>`).join('')}</select></label><label class="field"><span>Ambiente</span><select name="monthly-environment"><option value="sandbox" ${filters.environment==='sandbox'?'selected':''}>Testes e simulações</option><option value="production" ${filters.environment==='production'?'selected':''}>Pagamentos reais</option></select></label></div>
    <div class="item-actions"><button class="button ghost" data-monthly="all-months">Todos os meses</button><button class="button ghost" data-monthly="refresh">Atualizar mensalidades</button></div>
    <p data-monthly-status role="status" aria-live="polite"></p>
+   ${(filters.venue?venues.filter(v=>v.id===filters.venue):venues.length===1?venues:[]).map(v=>receiptPanel(v,data)).join('') || (venues.length>1&&!filters.venue?'<p>Selecione um estabelecimento acima para consultar ou alterar o recebimento pelo app.</p>':'')}
    <div class="plan-summary" aria-label="Totais das mensalidades"><div class="stat"><span>Pagas</span><strong>${money(totals.paid)}</strong></div><div class="stat"><span>Em aberto</span><strong>${money(totals.open)}</strong></div><div class="stat"><span>Vencidas</span><strong>${money(totals.overdue)}</strong></div></div><p class="field-help">Totais do estabelecimento, mês e ambiente selecionados. Vencidas estão incluídas em “Em aberto”. A situação filtra apenas a lista.</p>
    <div class="card monthly-invoices">${visible.map(i=>`<article class="plan-invoice"><div><h3>${esc(i.venue)}</h3><small>${esc(i.partner)}</small><strong>${month(i.competence)} · ${money(i.amount)}</strong><small>Vencimento: ${date(i.due_on)} · ${esc(labels[i.status]||i.status)}${overdue(i,data.today)&&i.status!=='overdue'?' · Vencida':''}</small><small>${i.simulated?'Simulação':i.environment==='sandbox'?'Teste Asaas':'Pagamento real'}${i.payment_method?' · '+(i.payment_method==='balance'?'Saldo Asaas':'Pix'):''}</small>${i.paid_at?`<small>Pagamento registrado: ${paidDate(i.paid_at)} (Brasília)</small>`:''}${i.attempt_state?'<small>Solicitação de pagamento registrada.</small>':''}</div>${!data.readonly&&!data.admin&&unpaid(i)&&i.environment===(data.test_mode?'sandbox':'production')?`<button class="button primary" data-monthly="pay" data-invoice="${esc(i.id)}">${i.attempt_state?'Consultar pagamento':'Pagar mensalidade'}</button>`:''}</article>`).join('')||'<p>Nenhuma mensalidade neste filtro. A primeira será registrada quando a Administração fechar a carteira inicial do estabelecimento.</p>'}</div>
    <dialog class="monthly-payment-dialog" aria-labelledby="monthlyPaymentTitle"><div data-monthly-dialog></div></dialog></section>`;
@@ -2812,7 +2863,7 @@ function mount(root,{rpc,invoke,identity,partnerId=null,onPlans=()=>{}}){
    return;
   }
   root.innerHTML=markup;
-  root.querySelector('dialog').addEventListener('cancel',event=>{event.preventDefault();close();});
+  root.querySelector('dialog[aria-labelledby="monthlyPaymentTitle"]').addEventListener('cancel',event=>{event.preventDefault();close();});
  }
  async function load(sync=false){loading=true;const e=++epoch;close();if(!valid())return;root.innerHTML='<p data-monthly-status role="status">Carregando mensalidades…</p>';try{let result=await rpc('establishment_finance_read',{p_partner_id:partnerId});if(!valid()||e!==epoch)return;if(!Array.isArray(result?.invoices)||!Array.isArray(result?.venues))throw Error('Invalid response');let syncFailed=false;
  if(sync&&!result.readonly){const pending=result.invoices.filter(i=>i.provider_issued&&!i.simulated&&i.environment===(result.test_mode?'sandbox':'production')&&(!filters.venue||i.venue_id===filters.venue)&&(!filters.month||i.competence.slice(0,7)===filters.month));
@@ -2825,10 +2876,10 @@ function mount(root,{rpc,invoke,identity,partnerId=null,onPlans=()=>{}}){
   if(!valid()){dispose();return;}if(liveBusy)return;const e=epoch;
   try{
    // Preserve an open checkout, editing focus and active filters; pause hidden tabs.
-   if(document.hidden||loading||invoice)return;
+   if(document.hidden||loading||invoice||receiptBusy||root.querySelector('[data-receipt-dialog][open]'))return;
    liveBusy=true;
    const result=await rpc('establishment_finance_read',{p_partner_id:partnerId});
-   if(!valid()||e!==epoch||invoice||loading||document.hidden)return;
+   if(!valid()||e!==epoch||invoice||loading||document.hidden||root.querySelector('[data-receipt-dialog][open]'))return;
    if(!Array.isArray(result?.invoices)||!Array.isArray(result?.venues))throw Error('Invalid response');
    if(JSON.stringify(result)!==JSON.stringify(data)){
     const scope=d=>JSON.stringify([d?.venues,d?.admin,d?.readonly,d?.test_mode]);
@@ -2847,27 +2898,61 @@ function mount(root,{rpc,invoke,identity,partnerId=null,onPlans=()=>{}}){
  }
  const onResume=()=>{if(!document.hidden)liveRefresh();};
  function dialogContent(){if(!valid()||!invoice)return;const p=payment,host=root.querySelector('[data-monthly-dialog]');
+  const sandbox=invoice.environment==='sandbox';
   host.innerHTML=`<h2 id="monthlyPaymentTitle">Pagar mensalidade</h2><p><strong>${esc(invoice.venue)} · ${month(invoice.competence)}</strong></p><p>${money(invoice.amount)} · vencimento ${date(invoice.due_on)}</p><p class="field-help">Recebedor: conta principal do Tâmo On no Asaas.</p><div role="status" data-payment-status>${busy?'Consultando pagamento…':''}</div><div class="monthly-payment-content">${p?.mode==='simulation'?`<p class="callout">Simulação de teste. Nenhuma cobrança Pix foi emitida e nenhum saldo será debitado. O QR Code e o Copia e Cola serão fornecidos pelo Asaas após a configuração da conta emissora.</p><label class="field"><span>Forma de pagamento a simular</span><select name="monthly-sim-method"><option value="pix">Pix</option><option value="balance">Saldo Asaas</option></select></label><button class="button secondary" data-monthly="simulate-confirm">Simular pagamento desta mensalidade</button>`:
-   p?.mode==='pix'?`<p class="callout">Pix de homologação · use apenas no Asaas Sandbox, sem dinheiro real.</p><img class="monthly-qr" alt="QR Code Pix da mensalidade" src="data:image/png;base64,${esc(p.pix.encodedImage)}"><label class="field"><span>Pix Copia e Cola</span><textarea readonly rows="3" data-monthly-payload>${esc(p.pix.payload)}</textarea></label><button class="button primary" data-monthly="copy">Copiar código Pix</button><p class="field-help">Validade do código: ${esc(p.pix.expirationDate)}. O vencimento da mensalidade permanece ${date(invoice.due_on)}.</p><hr><button class="button secondary" data-monthly="balance-confirm" ${p.balanceAvailable?'':'disabled'}>Pagar com saldo Asaas</button><p class="field-help">${p.availableBalance==null?'Pagamento com saldo aguardando habilitação e homologação da subconta.':'Saldo disponível: '+money(p.availableBalance)+(p.balanceAvailable?'':'. Saldo insuficiente para esta mensalidade.')}</p>`:
+   p?.mode==='pix'?`${sandbox?'<p class="callout">Pix de teste do Asaas. Use apenas no Sandbox, sem dinheiro real.</p>':''}<img class="monthly-qr" alt="QR Code Pix da mensalidade" src="data:image/png;base64,${esc(p.pix.encodedImage)}"><label class="field"><span>Pix Copia e Cola</span><textarea readonly rows="3" data-monthly-payload>${esc(p.pix.payload)}</textarea></label><button class="button primary" data-monthly="copy">Copiar código Pix</button><p class="field-help">Validade do código: ${esc(p.pix.expirationDate)}. O vencimento da mensalidade permanece ${date(invoice.due_on)}.</p><hr><button class="button secondary" data-monthly="balance-confirm" ${p.balanceAvailable?'':'disabled'}>Pagar com saldo Asaas</button><p class="field-help">${p.availableBalance==null?'Pagamento com saldo aguardando habilitação e homologação da subconta.':'Saldo disponível: '+money(p.availableBalance)+(p.balanceAvailable?'':'. Saldo insuficiente para esta mensalidade.')}</p>`:
    ['processing','review'].includes(p?.mode)?'<p class="callout">Solicitação registrada. A confirmação está sendo consultada no Asaas. Não refaça o pagamento enquanto estiver em processamento ou conferência.</p>':p?.mode==='closed'?`<p class="callout">Situação atual: ${esc(labels[p.status]||p.status)}.</p>`:p?.mode==='unavailable'?'<p>O pagamento aguarda a configuração da conta emissora. Consulte a Administração.</p>':''}</div><div class="monthly-payment-actions"><button class="button ghost" data-monthly="check" ${busy?'disabled':''}>Verificar pagamento</button><button class="button ghost" data-monthly="close">Fechar</button></div>`;
  }
  async function checkout(action='open',confirmed=false){if(busy||!invoice||!valid()||data.readonly||data.admin)return;busy=true;const n=++request,id=invoice.id;if(action==='balance')payment={mode:'processing'};dialogContent();try{const p=await invoke('establishment-checkout',{invoiceId:id,action,confirmed});if(!valid()||n!==request||invoice?.id!==id)return;payment=p;busy=false;dialogContent();if(p.mode==='closed'){await load();status('Mensalidade atualizada: '+(labels[p.status]||p.status)+'.');return;}
   if(['pix','processing','review'].includes(p.mode)){clearTimeout(timer);timer=setTimeout(()=>{if(valid()&&invoice?.id===id&&!document.hidden)checkout('refresh');},20000);}
  }catch(e){if(valid()&&n===request){busy=false;dialogContent();root.querySelector('[data-payment-status]').textContent=message(e);}}finally{if(n===request)busy=false;}}
- function confirm(kind){clearTimeout(timer);if(!invoice||busy||data.readonly||data.admin)return;const method=root.querySelector('[name=monthly-sim-method]')?.value||'pix';const content=root.querySelector('.monthly-payment-content');content.innerHTML=`<p>Confirmar ${kind==='simulate'?'a simulação do pagamento':'o pagamento com saldo Asaas'} de <strong>${money(invoice.amount)}</strong> para <strong>${esc(invoice.venue)}</strong>, referente a <strong>${month(invoice.competence)}</strong>?</p>${kind==='simulate'?'<p>Nenhum valor real será movimentado.</p>':'<p>Será utilizado o saldo disponível da subconta deste parceiro.</p>'}<button class="button primary" data-monthly="${kind==='simulate'?'simulate':'balance'}" data-method="${esc(method)}">Confirmar ${kind==='simulate'?'simulação':'pagamento'}</button><button class="button ghost" data-monthly="back">Voltar</button>`;}
+ function confirm(kind){clearTimeout(timer);if(!invoice||busy||data.readonly||data.admin)return;const method=root.querySelector('[name=monthly-sim-method]')?.value||'pix';const content=root.querySelector('.monthly-payment-content');content.innerHTML=`<p>Confirmar ${kind==='simulate'?'a simulação do pagamento':'o pagamento com saldo Asaas'} de <strong>${money(invoice.amount)}</strong> para <strong>${esc(invoice.venue)}</strong>, referente a <strong>${month(invoice.competence)}</strong>?</p>${kind==='simulate'?'<p>Nenhum valor real será movimentado.</p>':(invoice.environment==='sandbox'?'<p>Será usado o saldo de teste da subconta no Asaas Sandbox.</p>':'<p>Será utilizado o saldo disponível da subconta deste parceiro.</p>')}<button class="button primary" data-monthly="${kind==='simulate'?'simulate':'balance'}" data-method="${esc(method)}">Confirmar ${kind==='simulate'?'simulação':'pagamento'}</button><button class="button ghost" data-monthly="back">Voltar</button>`;}
+ async function changeReceipts(host,action){
+  if(receiptBusy||!valid()||data.readonly||!host)return;
+  const id=host.dataset.receiptVenue;
+  receiptBusy=true;
+  try{
+   let result;
+   if(action==='approve'||action==='fee')result=await invoke('establishment-receipts',{venueId:id,action});
+   else {
+    const form=host.querySelector('[data-receipt-form]');
+    if(!form?.reportValidity()||!form.elements.terms.checked)return;
+    const args={p_venue_id:id,p_action:action,p_terms:'receipt-plans-v2'};
+    if(action==='request'){
+     if(!form?.reportValidity())return;
+     Object.assign(args,{p_income:Number(form.elements.income.value),p_company_type:form.elements.company.value});
+    }
+    result=await rpc('establishment_receipt_change',args);
+   }
+   if(valid()){await load();status('Situação dos recebimentos atualizada.');}
+  }catch(e){
+   if(valid()){await load();status(e.message==='RECEIPT_CONFIGURATION_REQUIRED'?'Ativação pendente. A administração precisa conferir a configuração do Asaas e o prazo de retenção.':'Não foi possível concluir a alteração. Confira a situação antes de tentar novamente.');}
+  }finally{receiptBusy=false;}
+ }
+ function receiptSubmit(e){
+  if(!e.target.matches('[data-receipt-form]'))return;
+  e.preventDefault();changeReceipts(e.target.closest('[data-receipt-venue]'),e.target.dataset.action);
+ }
  async function click(e){const button=e.target.closest('[data-monthly]');if(!button||!valid())return;const action=button.dataset.monthly;
+  if(action==='receipt-open'||action==='receipt-close'){
+   const dialog=button.closest('[data-receipt-venue]').querySelector('[data-receipt-dialog]');
+   if(action==='receipt-close')dialog.close();
+   else {dialog.querySelector('form').reset();dialog.querySelector('[type=submit]').disabled=true;dialog.showModal();}
+   return;
+  }
+  if(action.startsWith('receipt-')){changeReceipts(button.closest('[data-receipt-venue]'),action.slice(8));return;}
   if(action==='refresh'){load(true);return;}if(action==='plans'){onPlans();return;}if(action==='all-months'){filters.month='';render();return;}
   if(action==='close'){close();return;}if(action==='back'){dialogContent();return;}
-  if(action==='pay'){if(busy||data.readonly||data.admin)return;invoice=data.invoices.find(i=>i.id===button.dataset.invoice);if(!invoice)return;opener=button;payment=null;dialogContent();root.querySelector('dialog').showModal();checkout();return;}
+  if(action==='pay'){if(busy||data.readonly||data.admin)return;invoice=data.invoices.find(i=>i.id===button.dataset.invoice);if(!invoice)return;opener=button;payment=null;dialogContent();root.querySelector('dialog[aria-labelledby="monthlyPaymentTitle"]').showModal();checkout();return;}
   if(action==='check'){checkout('refresh');return;}if(action==='balance-confirm'){confirm('balance');return;}if(action==='simulate-confirm'){confirm('simulate');return;}
   if(action==='balance'){checkout('balance',true);return;}
-  if(action==='copy'){try{await navigator.clipboard.writeText(payment.pix.payload);if(valid()&&invoice)root.querySelector('[data-payment-status]').textContent='Código Pix copiado.';}catch{root.querySelector('[data-monthly-payload]')?.select();root.querySelector('[data-payment-status]').textContent='Selecione e copie o código acima.';}return;}
+  if(action==='copy'){try{await navigator.clipboard.writeText(payment.pix.payload);if(valid()&&invoice)root.querySelector('[data-payment-status]').textContent=invoice.environment==='sandbox'?'Código de teste copiado. Use apenas no Asaas Sandbox.':'Código Pix copiado.';}catch{root.querySelector('[data-monthly-payload]')?.select();root.querySelector('[data-payment-status]').textContent='Selecione e copie o código acima.';}return;}
   if(action==='simulate'&&!busy&&invoice&&!data.readonly&&!data.admin){busy=true;button.disabled=true;const id=invoice.id,n=++request;try{await rpc('establishment_invoice_simulate',{p_invoice_id:id,p_method:button.dataset.method});if(valid()&&n===request){await load();status('Pagamento simulado registrado no histórico. Nenhum dinheiro real foi movimentado.');}}catch(error){if(valid()&&n===request){root.querySelector('[data-payment-status]').textContent=message(error);button.disabled=false;}}finally{if(n===request)busy=false;}}
  }
- function change(e){const name=e.target.name;if(!name?.startsWith('monthly-')||name==='monthly-sim-method')return;const field=name.slice(8);if(Object.hasOwn(filters,field)){filters[field]=e.target.value;render();}}
- function dispose(){if(disposed)return;close();disposed=true;epoch++;clearTimeout(financeTimer);document.removeEventListener('visibilitychange',onResume);global.removeEventListener('focus',onResume);observer.disconnect();root.removeEventListener('click',click);root.removeEventListener('change',change);root.replaceChildren();}
+ function change(e){if(e.target.name==='terms'&&e.target.closest('[data-receipt-form]')){e.target.form.querySelector('[type=submit]').disabled=!e.target.checked;return;}const name=e.target.name;if(!name?.startsWith('monthly-')||name==='monthly-sim-method')return;const field=name.slice(8);if(Object.hasOwn(filters,field)){filters[field]=e.target.value;render();}}
+ function dispose(){if(disposed)return;close();disposed=true;epoch++;clearTimeout(financeTimer);document.removeEventListener('visibilitychange',onResume);global.removeEventListener('focus',onResume);observer.disconnect();root.removeEventListener('submit',receiptSubmit);root.removeEventListener('click',click);root.removeEventListener('change',change);root.replaceChildren();}
  const observer=new MutationObserver(()=>{if(!valid())dispose();});observer.observe(document.body,{childList:true,subtree:true});
- root.addEventListener('click',click);root.addEventListener('change',change);document.addEventListener('visibilitychange',onResume);global.addEventListener('focus',onResume);load();scheduleLive();return {root,key,dispose};
+ root.addEventListener('submit',receiptSubmit);root.addEventListener('click',click);root.addEventListener('change',change);document.addEventListener('visibilitychange',onResume);global.addEventListener('focus',onResume);load();scheduleLive();return {root,key,dispose};
 }
 global.TamoonMonthlyFinance={mount,summarize};
 })(window);
@@ -3027,44 +3112,10 @@ global.TamoonMonthlyFinance={mount,summarize};
       search: { venue: "", adminPartner: "", adminUser: "" },
       filters: { userReservationStatus: "Todas", userShareStatus: "Todas", adminPartnerStatus: "Todos", adminReservationStatus: "Todos", adminReservationPartner: "Todos", adminReservationUser: "Todos", adminReservationDate: "", partnerReservationStatus: "Todos" },
       partnerDay: 6,
-      userProfile: {
-        name: "Eduardo Batista",
-        email: "eduardo.teste@exemplo.com",
-        phone: "(41) 99988-7766",
-        city: "Curitiba",
-        notification: "Ativadas",
-        preferredTime: "Noite",
-        accountProvider: "Google",
-        accountSource: "Conta Google vinculada ao Tâmo On",
-        complementarySource: "Perfil principal do Tâmo On",
-        lastSync: "05/08/2026 às 15:54",
-        centralProfileStatus: "Completo",
-        marketplaceEditable: false
-      },
-      userGroups: [
-        { id: "G-001", name: "Quinta sem Falta", role: "Administrador", memberCount: 18, canCreateEvents: true, canEditEvents: true },
-        { id: "G-002", name: "Amigos do Bairro", role: "Organizador", memberCount: 14, canCreateEvents: true, canEditEvents: true },
-        { id: "G-003", name: "Família FC", role: "Membro", memberCount: 22, canCreateEvents: false, canEditEvents: false }
-      ],
-      groupMembers: [
-        { id:"GM-001", groupId:"G-001", name:"Eduardo Batista", role:"Administrador" },
-        { id:"GM-002", groupId:"G-001", name:"Carlos Mendes", role:"Membro" },
-        { id:"GM-003", groupId:"G-001", name:"Rafael Souza", role:"Membro" },
-        { id:"GM-004", groupId:"G-001", name:"Marcos Lima", role:"Membro" },
-        { id:"GM-005", groupId:"G-001", name:"João Martins", role:"Membro" },
-        { id:"GM-006", groupId:"G-001", name:"Paulo Reis", role:"Membro" },
-        { id:"GM-101", groupId:"G-002", name:"Eduardo Batista", role:"Organizador" },
-        { id:"GM-102", groupId:"G-002", name:"Mariana Lopes", role:"Membro" },
-        { id:"GM-103", groupId:"G-002", name:"Ana Paula Costa", role:"Membro" },
-        { id:"GM-104", groupId:"G-002", name:"Lucas Ferreira", role:"Membro" },
-        { id:"GM-105", groupId:"G-002", name:"Bruno Alves", role:"Membro" }
-      ],
-      groupEvents: [
-        { id: "EV-0101", groupId: "G-001", title: "Pelada de quinta-feira", date: "13/08/2026", time: "20:00", statusKey: "published", status: "Publicado", published: true, source: "existing" },
-        { id: "EV-0102", groupId: "G-002", title: "Amistoso de sábado", date: "15/08/2026", time: "16:00", statusKey: "published", status: "Publicado", published: true, source: "existing" },
-        { id: "EV-0201", groupId: "G-001", title: "Arena Central · 06/08 às 20:00", date: "06/08/2026", time: "20:00", venue: "Arena Central", statusKey: "standby_payment", status: "Aguardando pagamento", published: false, source: "reservation", sourceReservationId: "R-0007", publicationEndpoint: "waiting.payment.confirmed", pushStatus: "Aguardando publicação" },
-        { id: "EV-0202", groupId: "G-002", title: "Arena Central · 07/08 às 18:00", date: "07/08/2026", time: "18:00", venue: "Arena Central", statusKey: "published", status: "Publicado", published: true, source: "reservation", sourceReservationId: "R-0008", publicationEndpoint: "event.publish_after_payment", pushStatus: "Enviado", pushEndpoint: "push.group_members" }
-      ],
+      userProfile: { name: "", email: "", marketplaceEditable: false },
+      userGroups: [],
+      groupMembers: [],
+      groupEvents: [],
       communityMarketplaceNotifications: [],
       monthlyCustomerLinks: [],
       monthlyCycles: [],
@@ -3074,173 +3125,29 @@ global.TamoonMonthlyFinance={mount,summarize};
       occurrenceTransferNotifications: [],
       pushLog: [],
       cancellationLog: [],
-      cancellationVouchers: [
-        { id: "VC-0001", code: "CANCELA-0001", sourceReservationId: "R-0004", partnerReservationId: "RP-099", user: "Eduardo Batista", venueId: "arena-central", venue: "Arena Central", value: 120, originalValue: 120, originalTime: "18:00", originalPeriod: "Noite", compatibilityWindow: "16:00–20:00", minimumCompatibleDates: 4, compatibleDatesCount: 4, compatibleSlotsCount: 4, compatibleDates: ["06/08/2026","13/08/2026","20/08/2026","27/08/2026"], status: "active", issuedAt: "05/08/2026, 10:00:00", issuedDate: "05/08/2026", expiresAt: "04/09/2026", validityDays: 30, useType: "single", eligibleBookingMode: "any", originBookingMode: "single", minimumReservationValue: 120, partnerLiability: true, accountingOriginMonth: "08/2026", accountingTreatment: "Pagamento original mantido; resgate sem nova obrigação, salvo complemento", cancellationSource: "user", cancellationReason: "Cancelamento dentro do prazo", reassignmentStatus: "Vinculado ao parceiro original" }
-      ],
+      cancellationVouchers: [],
       cancellationExceptionReviews: [],
-      accountingLedger: [
-        { id: "LED-0001", type: "service_payment", reservationId: "R-0008", venueId: "arena-central", venue: "Arena Central", amount: 130, accountingMonth: "08/2026", fiscalAmount: 130, description: "Pagamento original da reserva" },
-        { id: "LED-0002", type: "service_payment", reservationId: "R-0006", venueId: "cancha-horizonte", venue: "Cancha Horizonte", amount: 105, accountingMonth: "08/2026", fiscalAmount: 105, description: "Pagamento original da reserva" }
-      ],
+      accountingLedger: [],
       pixCollections: [],
-      paymentIntents: [
-        { id:"PAY-0001", reservationId:"R-0008", method:"credit_card_asaas", provider:"ASAAS", status:"CONFIRMED", amount:130, route:"credit_card_asaas", externalReference:"R-0008", createdAt:"07/08/2026 18:01" },
-        { id:"PAY-0002", reservationId:"R-0006", method:"pix_direct_partner", provider:"SICOOB", status:"CONFIRMED", amount:105, route:"pix_direct_partner_api", externalReference:"R-0006", txid:"R0006TOTAL", createdAt:"06/08/2026 18:55" }
-      ],
-      paymentWebhookLog: [
-        { id:"WH-0001", provider:"ASAAS", event:"PAYMENT_CONFIRMED", reservationId:"R-0008", status:"Processado", createdAt:"07/08/2026 18:02" },
-        { id:"WH-0002", provider:"SICOOB", event:"PIX_RECEIVED", reservationId:"R-0006", status:"Processado", createdAt:"06/08/2026 18:56" }
-      ],
-      chatThreads: [
-        { id:"CHAT-R-0008", reservationId:"R-0008", partnerReservationId:"RP-103", venueId:"arena-central", venue:"Arena Central", user:"Eduardo Batista", createdAt:"07/08/2026 18:03", unlockedAt:"07/08/2026 18:02", status:"active", unread:{user:0,partner:1}, lastReadAt:{user:"07/08/2026 18:07",partner:"07/08/2026 18:05"}, messages:[
-          { id:"MSG-0001", senderType:"partner", senderName:"Arena Central", text:"Olá! Sua reserva está confirmada. Se precisar combinar algum detalhe sobre acesso ou estrutura da quadra, pode falar por aqui.", createdAt:"07/08/2026 18:05" },
-          { id:"MSG-0002", senderType:"user", senderName:"Eduardo Batista", text:"Perfeito. Vamos chegar alguns minutos antes para organizar o grupo.", createdAt:"07/08/2026 18:07" }
-        ] }
-      ],
-      favorites: ["arena-central"],
+      paymentIntents: [],
+      paymentWebhookLog: [],
+      chatThreads: [],
+      favorites: [],
       appliedVouchers: [],
       ui: { selectedAvailabilityKeys: [] },
-      venues: [
-        {
-          id: "arena-central", name: "Arena Central", city: "Curitiba", neighborhood: "Água Verde", distance: "2,4 km",
-          rating: 4.8, reviews: 126, ratingSource: "users", types: ["Futsal", "Society"], price: 120, address: "Rua das Palmeiras, 250", zip: "80.000-000",
-          facadeImage: "assets/venues/arena-central-fachada.png", facadeSource: "partner_upload", amenities: ["Vestiário", "Estacionamento", "Churrasqueira"], bankProviderId:"SICOOB", bankLabel:"Sicoob", pixKey:"CNPJ cadastrado", asaasWalletId:"wallet_preview_arena_central",
-          schedule: [
-            { date: "06/08/2026", shortDate: "06/08", weekday: "Qui", dayLabel: "6 ago", slots: [{ time: "18:00", endTime: "19:00", price: 120, monthlyEligible: true, monthlyPrice: 440, space: "Quadra Society 1" }, { time: "19:00", endTime: "20:00", price: 120, blocked: true, space: "Quadra Society 1" }, { time: "20:00", endTime: "21:30", price: 150, space: "Quadra Society 1" }, { time: "21:30", endTime: "22:30", price: 130, space: "Quadra Society 1" }] },
-            { date: "07/08/2026", shortDate: "07/08", weekday: "Sex", dayLabel: "7 ago", slots: [{ time: "18:00", price: 130 }, { time: "19:00", price: 140 }, { time: "20:00", price: 140 }, { time: "21:00", price: 140 }] },
-            { date: "08/08/2026", shortDate: "08/08", weekday: "Sáb", dayLabel: "8 ago", slots: [{ time: "14:00", price: 150 }, { time: "16:00", price: 150 }, { time: "18:00", price: 160 }, { time: "20:00", price: 160 }] },
-            { date: "09/08/2026", shortDate: "09/08", weekday: "Dom", dayLabel: "9 ago", slots: [{ time: "10:00", price: 150 }, { time: "12:00", price: 150 }, { time: "16:00", price: 160 }, { time: "18:00", price: 160 }] },
-            { date: "10/08/2026", shortDate: "10/08", weekday: "Seg", dayLabel: "10 ago", slots: [{ time: "18:30", endTime: "19:30", price: 120, space: "Quadra Society 1" }, { time: "19:30", endTime: "20:30", price: 120, space: "Quadra Society 1" }, { time: "20:30", endTime: "22:00", price: 150, space: "Quadra Society 1" }] },
-            { date: "11/08/2026", shortDate: "11/08", weekday: "Ter", dayLabel: "11 ago", slots: [{ time: "18:00", price: 120 }, { time: "19:00", price: 120 }, { time: "20:00", price: 130 }, { time: "21:00", price: 130 }] },
-            { date: "12/08/2026", shortDate: "12/08", weekday: "Qua", dayLabel: "12 ago", slots: [{ time: "18:00", endTime: "19:00", price: 120, space: "Quadra Society 1" }, { time: "19:00", endTime: "20:00", price: 120, space: "Quadra Society 1" }, { time: "20:00", endTime: "21:30", price: 150, space: "Quadra Society 1" }, { time: "21:30", endTime: "22:30", price: 130, space: "Quadra Society 1" }] },
-            { date: "13/08/2026", shortDate: "13/08", weekday: "Qui", dayLabel: "13 ago", slots: [{ time: "18:00", endTime: "19:00", price: 120, monthlyEligible: true, monthlyPrice: 440, space: "Quadra Society 1" }, { time: "19:00", endTime: "20:00", price: 120, space: "Quadra Society 1" }, { time: "20:00", endTime: "21:30", price: 150, space: "Quadra Society 1" }] },
-            { date: "20/08/2026", shortDate: "20/08", weekday: "Qui", dayLabel: "20 ago", slots: [{ time: "18:00", endTime: "19:00", price: 120, monthlyEligible: true, monthlyPrice: 440, space: "Quadra Society 1" }, { time: "19:00", endTime: "20:00", price: 120, space: "Quadra Society 1" }, { time: "20:00", endTime: "21:30", price: 150, space: "Quadra Society 1" }] },
-            { date: "27/08/2026", shortDate: "27/08", weekday: "Qui", dayLabel: "27 ago", slots: [{ time: "18:00", endTime: "19:00", price: 120, monthlyEligible: true, monthlyPrice: 440, space: "Quadra Society 1" }, { time: "19:00", endTime: "20:00", price: 120, space: "Quadra Society 1" }, { time: "20:00", endTime: "21:30", price: 150, space: "Quadra Society 1" }] }
-          ]
-        },
-        {
-          id: "cancha-horizonte", name: "Cancha Horizonte", city: "São José dos Pinhais", neighborhood: "Centro", distance: "8,1 km",
-          rating: 4.6, reviews: 74, ratingSource: "users", types: ["Society"], price: 105, address: "Avenida Central, 840", zip: "83.005-000",
-          facadeImage: "assets/venues/cancha-horizonte.svg", facadeSource: "partner_upload", amenities: ["Estacionamento", "Lanchonete"], bankProviderId:"SICREDI", bankLabel:"Sicredi", pixKey:"Chave Pix cadastrada", asaasWalletId:"wallet_preview_cancha_horizonte",
-          schedule: [
-            { date: "06/08/2026", shortDate: "06/08", weekday: "Qui", dayLabel: "6 ago", slots: [{ time: "17:30", price: 105 }, { time: "19:00", price: 105 }, { time: "20:30", price: 115, blocked: true }, { time: "22:00", price: 105 }] },
-            { date: "07/08/2026", shortDate: "07/08", weekday: "Sex", dayLabel: "7 ago", slots: [{ time: "17:30", price: 110 }, { time: "19:00", price: 120 }, { time: "20:30", price: 120 }, { time: "22:00", price: 110 }] },
-            { date: "09/08/2026", shortDate: "09/08", weekday: "Dom", dayLabel: "9 ago", slots: [{ time: "10:00", price: 120 }, { time: "12:00", price: 120 }, { time: "16:00", price: 130 }, { time: "18:00", price: 130 }] }
-          ]
-        },
-        {
-          id: "vale-verde", name: "Complexo Vale Verde", city: "Colombo", neighborhood: "Roça Grande", distance: "11,7 km",
-          rating: 4.7, reviews: 91, ratingSource: "users", types: ["Futsal", "Campo"], price: 95, address: "Estrada do Vale, 41", zip: "83.414-000",
-          facadeImage: "assets/venues/vale-verde.svg", facadeSource: "partner_upload", amenities: ["Vestiário", "Arquibancada", "Iluminação"], bankProviderId:"BB", bankLabel:"Banco do Brasil", pixKey:"Chave Pix cadastrada", asaasWalletId:"wallet_preview_vale_verde",
-          schedule: [
-            { date: "06/08/2026", shortDate: "06/08", weekday: "Qui", dayLabel: "6 ago", slots: [{ time: "18:00", price: 95 }, { time: "19:30", price: 105 }, { time: "21:00", price: 105 }] },
-            { date: "08/08/2026", shortDate: "08/08", weekday: "Sáb", dayLabel: "8 ago", slots: [{ time: "09:00", price: 120 }, { time: "11:00", price: 120 }, { time: "15:00", price: 140 }, { time: "17:00", price: 140 }] },
-            { date: "09/08/2026", shortDate: "09/08", weekday: "Dom", dayLabel: "9 ago", slots: [{ time: "09:00", price: 130 }, { time: "11:00", price: 130 }, { time: "15:00", price: 150 }, { time: "17:00", price: 150 }] }
-          ]
-        }
-      ],
-      promotions: [
-        { id: "P-01", title: "Primeira reserva", code: "BEMVINDO10", benefit: "10% de desconto", discountType:"percentage", discountValue:10, minimumReservationValue:0, bookingMode:"any", venueId:"all", venue: "Todos os parceiros", validUntil: "31/08/2026", active: true, issuerType:"admin", issuerName:"Tâmo On" },
-        { id: "P-02", title: "Fora do horário de pico", code: "FORADEPICO", benefit: "R$ 15,00 de desconto", discountType:"fixed", discountValue:15, minimumReservationValue:15, bookingMode:"any", venueId:"cancha-horizonte", venue: "Cancha Horizonte", validUntil: "20/08/2026", active: true, issuerType:"partner", issuerName:"Cancha Horizonte" },
-        { id: "P-03", title: "Grupo recorrente", code: "GRUPO4X", benefit: "20% de desconto", discountType:"percentage", discountValue:20, minimumReservationValue:0, bookingMode:"any", venueId:"arena-central", venue: "Arena Central", validUntil: "30/09/2026", active: true, issuerType:"partner", issuerName:"Arena Central" }
-      ],
-      reservations: [
-        { id: "R-0007", venueId: "arena-central", venue: "Arena Central", user: "Eduardo Batista", date: "06/08/2026", shortDate: "06/08", time: "20:00", value: 120, statusKey: "pending", status: "Reserva pendente", endpoint: "reservation.created", groupId: "G-001", groupName: "Quinta sem Falta", groupRole: "Administrador", eventId: "EV-0201", event: "Arena Central · 06/08 às 20:00", eventMode: "new", eventPublicationStatus: "standby_payment", pushStatus: "Aguardando pagamento", voucher: "" },
-        { id: "R-0008", venueId: "arena-central", venue: "Arena Central", user: "Eduardo Batista", date: "07/08/2026", shortDate: "07/08", time: "18:00", value: 130, statusKey: "confirmed", status: "Confirmada e paga", endpoint: "asaas.webhook.payment_confirmed", paymentStatus: "Pago via cartão", paymentMethod: "credit_card_asaas", paymentProvider: "ASAAS", paymentIntentId:"PAY-0001", accountingRecognizedValue: 130, accountingMonth: "08/2026", fiscalObligationValue: 130, cancellationPolicyAccepted: true, cancellationPolicyVersion: "voucher-responsibility-availability-v2", groupId: "G-002", groupName: "Amigos do Bairro", groupRole: "Organizador", eventId: "EV-0202", event: "Arena Central · 07/08 às 18:00", eventMode: "new", eventPublicationStatus: "published", pushStatus: "Enviado", voucher: "" },
-        { id: "R-0006", venueId: "cancha-horizonte", venue: "Cancha Horizonte", user: "Marcos Lima", date: "06/08/2026", shortDate: "06/08", time: "19:00", value: 105, statusKey: "confirmed", status: "Confirmada", endpoint: "bank_pix.webhook.received", paymentStatus:"Pix confirmado pelo banco", paymentMethod:"pix_direct_partner", paymentProvider:"SICOOB", paymentIntentId:"PAY-0002", accountingRecognizedValue: 105, accountingMonth: "08/2026", fiscalObligationValue: 105, cancellationPolicyAccepted: true, cancellationPolicyVersion: "voucher-responsibility-availability-v2", groupId: "G-010", groupName: "Amigos do Bairro", eventId: "EV-0901", event: "Amistoso do bairro", eventMode: "existing", eventPublicationStatus: "linked_existing", pushStatus: "Não aplicável", voucher: "FORADEPICO" },
-        { id: "R-0005", venueId: "arena-central", venue: "Arena Central", user: "Paulo Reis", date: "05/08/2026", shortDate: "05/08", time: "21:00", value: 120, statusKey: "cancelled", status: "Cancelada", endpoint: "reservation.cancelled", groupId: "G-020", groupName: "Grupo do Paulo", eventId: "", event: "", eventMode: "none", eventPublicationStatus: "cancelled", pushStatus: "Não enviado", voucher: "" }
-      ],
+      venues: [],
+      promotions: [],
+      reservations: [],
       financialReconciliation: [],
-      partnerAgenda: [
-        { id: "A-01", day: 6, time: "18:00", endTime: "19:00", title: "Grupo Quinta sem Falta", space: "Quadra Society 1", type: "confirmed", detail: "Reserva R-0010 · 1 hora" },
-        { id: "A-02", day: 6, time: "19:00", endTime: "20:00", title: "Solicitação pendente", space: "Quadra Society 1", type: "pending", detail: "Aguardando confirmação" },
-        { id: "A-03", day: 6, time: "20:00", endTime: "21:00", title: "Pelada dos Amigos", space: "Quadra Futsal", type: "confirmed", detail: "Evento vinculado" },
-        { id: "A-04", day: 6, time: "21:00", endTime: "22:00", title: "Manutenção do gramado", space: "Quadra Society 1", type: "blocked", detail: "Bloqueio interno" },
-        { id: "A-05", day: 7, time: "19:00", endTime: "20:00", title: "Grupo Sexta FC", space: "Quadra Society 1", type: "confirmed", detail: "Reserva recorrente" }
-      ],
-      partnerSpaces: [
-        { id: "E-01", name: "Quadra Society 1", type: "Society", floor: "Grama sintética", capacity: 14, price: 120, monthlyPrice: 440, status: "Ativo", lights: "Sim", covered: "Não", maintenance: "15/08/2026" },
-        { id: "E-02", name: "Quadra Futsal", type: "Futsal", floor: "Piso esportivo", capacity: 12, price: 95, monthlyPrice: 350, status: "Ativo", lights: "Sim", covered: "Sim", maintenance: "22/08/2026" }
-      ],
-      partnerReservations: [
-        { id: "RP-101", client: "Grupo Quinta sem Falta", date: "06/08/2026", time: "18:00", space: "Quadra Society 1", value: 120, status: "Confirmada", payment: "Externo" },
-        { id: "RP-102", client: "Amigos do Bairro", date: "06/08/2026", time: "19:00", space: "Quadra Society 1", value: 120, status: "Pendente", payment: "Não iniciado" },
-        { id: "RP-103", client: "Amigos do Bairro", date: "07/08/2026", time: "18:00", space: "Quadra Society 1", value: 130, status: "Confirmada", payment: "Pago no cartão", userReservationId: "R-0008", groupName: "Amigos do Bairro", eventId: "EV-0202", accountingRecognizedValue: 130, accountingMonth: "08/2026" },
-        { id: "RP-104", client: "Turma do Sábado", date: "08/08/2026", time: "16:00", space: "Quadra Society 1", value: 120, status: "Cancelada", payment: "Estornado externamente" }
-      ],
-      partnerClients: [
-        { id: "C-01", name: "Grupo Quinta sem Falta", contact: "Carlos Mendes", phone: "(41) 99876-1102", frequency: "Semanal", lastBooking: "30/07/2026", notes: "Prefere o horário das 18h." },
-        { id: "C-02", name: "Pelada dos Amigos", contact: "Rafael Souza", phone: "(41) 99700-3321", frequency: "Quinzenal", lastBooking: "06/08/2026", notes: "Solicita coletes quando disponíveis." },
-        { id: "C-03", name: "Turma do Sábado", contact: "Mariana Lopes", phone: "(41) 99621-8240", frequency: "Mensal", lastBooking: "11/07/2026", notes: "Contato preferencial por WhatsApp." }
-      ],
-      partnerTeam: [
-        { id: "T-01", name: "Lucas Ferreira", role: "Administrador", email: "lucas@arenacentral.exemplo", permission: "Total", status: "Ativo" },
-        { id: "T-02", name: "Ana Paula Costa", role: "Atendimento", email: "ana@arenacentral.exemplo", permission: "Agenda e reservas", status: "Ativo" },
-        { id: "T-03", name: "João Martins", role: "Manutenção", email: "joao@arenacentral.exemplo", permission: "Agenda e bloqueios", status: "Ativo" }
-      ],
-      partnerProfile: {
-        tradeName: "Arena Central",
-        legalName: "Arena Central Espaços Esportivos Ltda.",
-        cnpj: "12.345.678/0001-90",
-        legalNature: "Sociedade limitada",
-        taxRegime: "Simples Nacional",
-        declaredActivity: "Gestão e locação de espaços esportivos",
-        municipalRegistration: "987654-3",
-        responsibleName: "Lucas Henrique Ferreira",
-        responsibleCpf: "***.456.789-**",
-        responsibleRole: "Sócio-administrador",
-        email: "contato@arenacentral.exemplo",
-        phone: "(41) 3333-4455",
-        whatsapp: "(41) 99911-2233",
-        address: "Rua das Palmeiras, 250",
-        neighborhood: "Água Verde",
-        city: "Curitiba",
-        state: "PR",
-        zip: "80.000-000",
-        contractStatus: "Assinado",
-        termsStatus: "Aceitos",
-        privacyStatus: "Aceita",
-        cancellationPolicy: "Reserva avulsa paga: cancelamento com voucher em até 24 horas após a confirmação. Mensalista: prazo próprio antes da primeira ocorrência. Cancelamento pelo parceiro ou Tâmo On gera reembolso integral. Fora do prazo, não há crédito automático.",
-        venueId: "arena-central",
-        fiscalIssuer: "Parceiro emite documento fiscal ao usuário",
-        commissionInvoice: "Tâmo On emite NFS-e da comissão ao parceiro",
-        paymentModel: "Pix e cartão",
-        bank: "Sicoob",
-        bankProviderId: "SICOOB",
-        branch: "0001",
-        account: "****-5",
-        pixKey: "CNPJ cadastrado",
-        pixApiStatus: "Estrutura pronta · credenciais não configuradas",
-        pixAutoReconciliation: true,
-        pixWebhookStatus: "Rota preparada",
-        asaasSubaccount: "Sandbox não provisionado",
-        asaasWalletId: "wallet_preview_arena_central",
-        asaasCardStatus: "Checkout hospedado preparado",
-        commissionRate: 6,
-        favoritePhotoId: "PHOTO-001",
-        photos: [
-          { id:"PHOTO-001", name:"Fachada principal", src:"assets/venues/arena-central-fachada.png", favorite:true, uploadedAt:"Cadastro inicial", tone:"dark", luminance:133 }
-        ],
-        documents: [
-          { name: "Cartão CNPJ", status: "Validado" },
-          { name: "Contrato social", status: "Validado" },
-          { name: "Comprovante de endereço", status: "Validado" },
-          { name: "Dados bancários", status: "Pendente de conferência" },
-          { name: "Contrato de parceria", status: "Assinado" }
-        ]
-      },
-      adminPartners: [
-        { id: 1, venueId: "arena-central", tradeName: "Arena Central", legalName: "Arena Central Espaços Esportivos Ltda.", cnpj: "12.345.678/0001-90", city: "Curitiba", spaces: 2, types: "Futsal · Society", status: "Aprovado", responsible: "Lucas Ferreira", email: "contato@arenacentral.exemplo", phone: "(41) 3333-4455", taxRegime: "Simples Nacional", activity: "Gestão e locação de espaços esportivos", contract: "Assinado", terms:"Aceitos", privacy:"Aceita", fiscal: "Parceiro emite ao usuário", banking: "Em conferência", commission: 6, score: 92, source:"Administração" },
-        { id: 2, venueId: "cancha-horizonte", tradeName: "Cancha Horizonte", legalName: "Horizonte Esportes e Eventos Ltda.", cnpj: "23.456.789/0001-01", city: "São José dos Pinhais", spaces: 2, types: "Society", status: "Em análise", responsible: "Fernanda Ribeiro", email: "financeiro@horizonte.exemplo", phone: "(41) 3344-7788", taxRegime: "Simples Nacional", activity: "Locação de espaços esportivos", contract: "Enviado", terms:"Pendente", privacy:"Pendente", fiscal: "A validar", banking: "Pendente", commission: 6, score: 68, source:"Administração" },
-        { id: 3, venueId: "vale-verde", tradeName: "Complexo Vale Verde", legalName: "Vale Verde Centro Esportivo Ltda.", cnpj: "34.567.890/0001-12", city: "Colombo", spaces: 4, types: "Futsal · Campo", status: "Pendente", responsible: "Gustavo Almeida", email: "gestao@valeverde.exemplo", phone: "(41) 3656-2010", taxRegime: "Lucro Presumido", activity: "Centro esportivo e eventos", contract: "Não enviado", terms:"Pendente", privacy:"Pendente", fiscal: "A validar", banking: "Não informado", commission: 6, score: 41, source:"Administração" }
-      ],
+      partnerAgenda: [],
+      partnerSpaces: [],
+      partnerReservations: [],
+      partnerClients: [],
+      partnerTeam: [],
+      partnerProfile: { venueId: "", photos: [], documents: [] },
+      adminPartners: [],
       partnerApplications: [],
-      adminUsers: [
-        { id: "U-1001", name: "Eduardo Batista", email: "eduardo.teste@exemplo.com", city: "Curitiba", groups: 3, reservations: 4, status: "Ativo", createdAt: "14/06/2026" },
-        { id: "U-1002", name: "Marcos Lima", email: "marcos.lima@exemplo.com", city: "São José dos Pinhais", groups: 1, reservations: 2, status: "Ativo", createdAt: "20/06/2026" },
-        { id: "U-1003", name: "Paulo Reis", email: "paulo.reis@exemplo.com", city: "Curitiba", groups: 2, reservations: 1, status: "Bloqueado", createdAt: "02/07/2026" },
-        { id: "U-1004", name: "Mariana Lopes", email: "mariana.lopes@exemplo.com", city: "Colombo", groups: 1, reservations: 3, status: "Ativo", createdAt: "08/07/2026" }
-      ],
+      adminUsers: [],
       settings: {
         marketplaceEnabled: true,
         newPartners: true,
@@ -3300,6 +3207,7 @@ global.TamoonMonthlyFinance={mount,summarize};
   }
 
   function loadState() {
+    if (window.TAMO_ON_MARKETPLACE_BACKEND_CONFIG?.enabled) return initialState();
     try {
       const saved = JSON.parse(sessionStorage.getItem(STORAGE_KEY));
       if (!(saved && saved.activePage && saved.venues)) return initialState();
@@ -3333,8 +3241,8 @@ global.TamoonMonthlyFinance={mount,summarize};
       saved.adminPartners = Array.isArray(saved.adminPartners) ? saved.adminPartners : [];
       saved.adminPartners.forEach((partner) => {
         partner.source = partner.source || "Administração";
-        partner.terms = partner.terms || (partner.venueId === "arena-central" ? "Aceitos" : "Pendente");
-        partner.privacy = partner.privacy || (partner.venueId === "arena-central" ? "Aceita" : "Pendente");
+        partner.terms = partner.terms || "Pendente";
+        partner.privacy = partner.privacy || "Pendente";
         partner.requestedAt = partner.requestedAt || "";
       });
       saved.chatThreads = Array.isArray(saved.chatThreads) ? saved.chatThreads : [];
@@ -4464,9 +4372,10 @@ global.TamoonMonthlyFinance={mount,summarize};
         statusKey:visual.key,
         status:visual.label,
         endpoint:visual.key === "confirmed" && payment ? (payment.metadata?.simulation ? "supabase.payment-simulator.confirmed" : `supabase.payments.${payment.status || "confirmed"}`) : `supabase.reservations.${reservation.status || "unknown"}`,
-        paymentStatus:reservation.status === "expired" ? "Prazo de pagamento encerrado" : rawMonthlyCycle
+        receiptMode:reservation.receipt_mode, externalReceivedAt:reservation.external_received_at,
+        paymentStatus:reservation.receipt_mode==='external' ? (reservation.external_received_at ? "Recebimento registrado pelo parceiro" : "Pagamento direto ao estabelecimento") : reservation.status === "expired" ? "Prazo de pagamento encerrado" : rawMonthlyCycle
           ? monthlyPaymentPresentation({backendStatus:reservation.status,financialClosedAt:reservation.financial_closed_at},rawMonthlyCycle).label
-          : visual.key === "confirmed" ? (payment?.metadata?.simulation ? "Pagamento confirmado · simulação staging" : "Pagamento confirmado") : visual.key === "pending" ? (reservation.payment_configured_at ? "Pagamento pendente" : "Defina o pagamento em Minhas reservas") : cancellationMode === "voucher" ? "Cancelada · voucher integral emitido" : cancellationMode === "refund" ? (reservation.status === "refunded" ? "Cancelada · reembolso concluído" : "Cancelada · reembolso pendente") : "Cancelada sem compensação financeira",
+          : visual.key === "confirmed" ? (payment?.metadata?.simulation ? "Pagamento simulado" : "Pagamento confirmado") : visual.key === "pending" ? (reservation.payment_configured_at ? "Pagamento pendente" : "Defina o pagamento em Minhas reservas") : cancellationMode === "voucher" ? "Cancelada · voucher integral emitido" : cancellationMode === "refund" ? (reservation.status === "refunded" ? "Cancelada · reembolso concluído" : "Cancelada · reembolso pendente") : "Cancelada sem compensação financeira",
         paymentDue:Number(reservation.payment_due || 0),
         paymentConfigured:Boolean(reservation.payment_configured_at),
         prebookingRevision:Number(reservation.prebooking_revision || 0),
@@ -4524,7 +4433,7 @@ global.TamoonMonthlyFinance={mount,summarize};
         slotReleased:visual.key === "cancelled",
         paymentConfirmedAt:backendDateTimeLabel(payment?.paid_at || intent?.confirmed_at || reservation.confirmed_at),
         paymentConfirmedAtIso:payment?.paid_at || intent?.confirmed_at || reservation.confirmed_at || "",
-        pushStatus:reservation.status === "expired" ? "Expiração registrada" : visual.key === "confirmed" ? "Notificação registrada no staging" : visual.key === "cancelled" ? "Cancelamento comunicado" : "Aguardando confirmação financeira",
+        pushStatus:reservation.status === "expired" ? "Expiração registrada" : visual.key === "confirmed" ? "Notificação registrada" : visual.key === "cancelled" ? "Cancelamento comunicado" : "Aguardando confirmação financeira",
         createdAt:backendDateTimeLabel(reservation.created_at),
         createdAtIso:reservation.created_at || "",
         cancellationSource:cancellation?.requester_type || "",
@@ -4773,7 +4682,7 @@ global.TamoonMonthlyFinance={mount,summarize};
       fiscal: partner.fiscal_status,
       banking: partner.banking_status,
       commission: Number(partner.commission_rate || 0),
-      source: "Supabase staging",
+      source: "Marketplace",
       score: 100
     };
     const adminIndex = state.adminPartners.findIndex((item) => item.backendPartnerId === partner.id || item.venueId === venue?.id);
@@ -4874,6 +4783,7 @@ global.TamoonMonthlyFinance={mount,summarize};
       ||["cancelled","expired","refund_pending","refunded"].includes(reservation.backendStatus);
     const balance=closed?0:Math.max(0,Number(f.balance_pending??(total-paid)));
     const full=!closed&&(total>0||status==="fully_paid")&&Math.round(paid*100)>=Math.round(total*100)&&Math.round(balance*100)===0;
+    if(status==='external')return {closed:false,full:false,minimumReached:false,total,paid:0,minimum:0,balance:0,label:'Pagamento direto ao estabelecimento',finalDue:null,dueAt:''};
     const minimumReached=minimum>0&&Math.round(paid*100)>=Math.round(minimum*100);
     const label=closed?(status==="cancelled"?"Ciclo cancelado · sem saldo a pagar":"Ciclo encerrado · sem saldo a pagar")
       :full?"Mensal garantido · integralmente quitado":minimumReached?"Mínimo atingido · saldo pendente":"Mínimo inicial pendente";
@@ -5241,7 +5151,7 @@ global.TamoonMonthlyFinance={mount,summarize};
     if (/ASAAS_FIRST_TEST_SCOPE|ASAAS_CHECKOUT_SCOPE/.test(message)) return "O Sandbox aceita Pix em reservas avulsas e mensalidades com cobrança única por pagador. Cartão está disponível para reservas avulsas com pagamento integral.";
     if (/CHECKOUT_CONFIGURATION_LOCKED/.test(message)) return "Já existe uma cobrança iniciada para esta reserva. A forma de pagamento e as cotas ficam preservadas até a conferência dessa cobrança.";
     if (/CHECKOUT_BINDING_MISMATCH/.test(message)) return "A cobrança precisa de conferência antes de continuar. Nenhum novo pagamento foi emitido.";
-    if (/CHECKOUT_MINIMUM_WINDOW/.test(message)) return "Não há tempo suficiente para abrir um novo checkout. Este teste exige mais de 10 minutos restantes no prazo da pré-reserva.";
+    if (/CHECKOUT_MINIMUM_WINDOW/.test(message)) return "Não há tempo suficiente para abrir um novo checkout. São necessários mais de 10 minutos no prazo da pré-reserva.";
     if (/CHECKOUT_RETRY_AVAILABLE/.test(message)) return "A tentativa anterior foi recusada. Se a causa já foi corrigida, você pode tentar novamente nesta mesma reserva.";
     if (/CHECKOUT_RETRY_STALE|CHECKOUT_RETRY_INVALID/.test(message)) return "Esta tentativa já foi atualizada. Abra o pagamento novamente para conferir a situação atual.";
     if (/CHECKOUT_PREVIOUS_FAILED/.test(message)) return "A tentativa anterior de abrir o pagamento falhou. Avise o suporte para conferir a causa. Nenhuma nova emissão foi solicitada.";
@@ -5252,7 +5162,7 @@ global.TamoonMonthlyFinance={mount,summarize};
     if (/ASAAS_INVALID_RESPONSE|ASAAS_INCOMPLETE_RESPONSE|CHECKOUT_AWAITING_RECONCILIATION|CHECKOUT_RESULT_UNKNOWN/.test(message)) return "Não foi possível confirmar o resultado da emissão. O suporte precisa conferir a tentativa antes de liberar outra cobrança.";
     if (/invalid login credentials/i.test(message)) return "E-mail ou senha inválidos.";
     if (/email not confirmed/i.test(message)) return "Confirme o e-mail antes de entrar.";
-    if (/failed to fetch|network/i.test(message)) return "Não foi possível conectar ao staging. Verifique a internet e tente novamente.";
+    if (/failed to fetch|network/i.test(message)) return "Não foi possível conectar ao Marketplace. Verifique a internet e tente novamente.";
     if (/jwt|session|refresh token/i.test(message)) return "A sessão expirou. Entre novamente.";
     if (/duplicate|unique constraint/i.test(message)) return "Já existe um cadastro com estes dados.";
     if (/COMMUNITY_PROFILE_NOT_FOUND/i.test(message)) return "Essa conta ainda não acessou a Comunidade do Tâmo On. Peça para a pessoa entrar na Comunidade com a conta Google informada.";
@@ -5282,9 +5192,9 @@ global.TamoonMonthlyFinance={mount,summarize};
       return `<section class="backend-auth-gate"><div class="backend-auth-card" role="status"><span class="backend-auth-spinner" aria-hidden="true"></span><h1>Atualizando permissões</h1><p>${backendRuntime.error ? "Não foi possível conferir os acessos agora. Tentaremos novamente automaticamente." : "Conferindo os acessos da sua conta. Aguarde um instante."}</p></div></section>`;
     }
     if (!backendRuntime.initialized || backendRuntime.loading) {
-      return `<section class="backend-auth-gate"><div class="backend-auth-card backend-auth-loading"><span class="backend-auth-spinner" aria-hidden="true"></span><h1>Conectando ao Marketplace</h1><p>Carregando a sessão segura do ambiente de homologação.</p></div></section>`;
+      return `<section class="backend-auth-gate"><div class="backend-auth-card backend-auth-loading"><span class="backend-auth-spinner" aria-hidden="true"></span><h1>Conectando ao Marketplace</h1><p>Carregando sua conta.</p></div></section>`;
     }
-    return `<section class="backend-auth-gate"><div class="backend-auth-card"><div class="backend-auth-brand"><span aria-hidden="true">✓</span><div><strong>Tâmo On</strong><small>Marketplace · staging</small></div></div><span class="eyebrow">Acesso de homologação</span><h1>Entre para continuar</h1><p>Use uma das contas de teste liberadas para Usuário, Parceiro ou Administração.</p>${backendRuntime.error ? `<div class="backend-auth-error" role="alert">${esc(backendRuntime.error)}</div>` : ""}<form id="marketplaceLoginForm" class="backend-auth-form"><label class="field"><span>E-mail</span><input name="email" type="email" autocomplete="username" required></label><label class="field"><span>Senha</span><input name="password" type="password" autocomplete="current-password" required></label><button class="button primary full" type="submit">Entrar</button><button class="button ghost full" type="button" data-action="backend-google-login">Entrar com Google</button></form><small class="backend-auth-note">Ambiente de staging · sem transações financeiras reais</small></div></section>`;
+    return `<section class="backend-auth-gate"><div class="backend-auth-card"><div class="backend-auth-brand"><span aria-hidden="true">✓</span><div><strong>Tâmo On</strong><small>Quadras e reservas</small></div></div><h1>Entre para continuar</h1><p>Use a conta com acesso ao Marketplace.</p>${backendRuntime.error ? `<div class="backend-auth-error" role="alert">${esc(backendRuntime.error)}</div>` : ""}<form id="marketplaceLoginForm" class="backend-auth-form"><label class="field"><span>E-mail</span><input name="email" type="email" autocomplete="username" required></label><label class="field"><span>Senha</span><input name="password" type="password" autocomplete="current-password" required></label><button class="button primary full" type="submit">Entrar</button><button class="button ghost full" type="button" data-action="backend-google-login">Entrar com Google</button></form></div></section>`;
   }
 
   async function refreshBackendBootstrap(force = true) {
@@ -5532,7 +5442,7 @@ global.TamoonMonthlyFinance={mount,summarize};
 
   async function confirmOfficialStagingPayment(reservation, actorLabel = "Usuário") {
     if (!stagingPaymentSimulationAvailable(reservation) || window.TAMO_ON_MARKETPLACE_BACKEND_CONFIG?.simulationPayments !== true) {
-      showToast("A confirmação de teste só está disponível para reservas oficiais pendentes no staging.");
+      showToast("A confirmação de teste só está disponível para reservas pendentes em ambiente de simulação.");
       return;
     }
     const result = await runBackendMutation("", async () => {
@@ -5562,8 +5472,8 @@ global.TamoonMonthlyFinance={mount,summarize};
     const early=Boolean(reservation.monthlyStageId&&reservation.monthlyStageAvailableAt&&Date.now()<new Date(reservation.monthlyStageAvailableAt).getTime());
     askConfirm({
       title:reservation.pixSplit ? `${early?"Pagar antecipadamente":"Confirmar"} minha cota da ${stageLabel}` : `${early?"Pagar antecipadamente":"Confirmar"} ${stageLabel}`,
-      message:`${early?"Realizar antecipadamente":"Confirmar"} ${money(amount)} da reserva ${reservation.id} no staging?${early?` A obrigação começa somente em ${backendDateTimeLabel(reservation.monthlyStageAvailableAt)}.`:""} Esta ação não movimenta dinheiro real e será registrada como simulação por ${actorLabel}.${reservation.pixSplit||reservation.monthlyCollectionMode==="single_monthly_pool"?" "+splitCancellationPolicyText(reservation):""}`,
-      confirmLabel:"Confirmar no staging",
+      message:`${early?"Realizar antecipadamente":"Confirmar"} ${money(amount)} da reserva ${reservation.id} no ambiente de simulação?${early?` A obrigação começa somente em ${backendDateTimeLabel(reservation.monthlyStageAvailableAt)}.`:""} Esta ação não movimenta dinheiro real e será registrada como simulação por ${actorLabel}.${reservation.pixSplit||reservation.monthlyCollectionMode==="single_monthly_pool"?" "+splitCancellationPolicyText(reservation):""}`,
+      confirmLabel:"Confirmar simulação",
       onConfirm:() => confirmOfficialStagingPayment(reservation, actorLabel)
     });
   }
@@ -7662,6 +7572,14 @@ global.TamoonMonthlyFinance={mount,summarize};
 
   let cancellationPreviewSequence=0;
   async function openOfficialReservationCancellation(reservation, actorLabel) {
+    if(reservation?.receiptMode==='external'){
+      openForm({title:"Cancelar reserva",description:"Eventuais devoluções são combinadas diretamente com o estabelecimento.",submitLabel:"Confirmar cancelamento",
+        fields:[{name:"reason",label:"Motivo",type:"textarea",required:true}],
+        onSubmit:async data=>Boolean(await runBackendMutation("Reserva cancelada.",async()=>{
+          await window.MarketplaceBackend.rpc("cancel_external_reservation",{p_id:reservation.backendId,p_reason:data.reason});return true;
+        }))});
+      return;
+    }
     if(reservation?.backendOfficial && actorLabel==="Usuário") {
       const identity=backendRuntime.identityId;
       try {
@@ -8251,7 +8169,7 @@ global.TamoonMonthlyFinance={mount,summarize};
     link.click();
     link.remove();
     URL.revokeObjectURL(url);
-    showToast("Arquivo CSV gerado com os dados fictícios atuais.");
+    showToast("Arquivo CSV gerado.");
   }
 
   async function waitForInitialDetails() {
@@ -9146,6 +9064,7 @@ global.TamoonMonthlyFinance={mount,summarize};
   }
 
   function userPaymentAction(reservation) {
+    if(reservation?.receiptMode==='external')return '<span>Pagamento direto ao estabelecimento</span>';
     if(reservation?.monthlyCycleId&&monthlyPaymentPresentation(reservation).closed)return "";
     if (reservation?.statusKey === "pending" && !reservation.paymentConfigured && reservationBelongsToCurrentUser(reservation)) {
       return `${reservationPrebookingEditAction(reservation)}<button class="button primary small" data-action="configure-reservation-payment" data-id="${esc(reservation.id)}">Definir pagamento</button>`;
@@ -9747,7 +9666,6 @@ global.TamoonMonthlyFinance={mount,summarize};
     activeCancellationVouchers();
     const vouchers = state.cancellationVouchers.filter((voucher) => voucher.ownerUserId ? voucher.ownerUserId === backendRuntime.identityId : voucher.user === state.userProfile.name);
     return `${pageHeader("Área do usuário", "Meus vouchers", "Consulte créditos de cancelamento e vouchers promocionais disponíveis.")}
-      ${backendIsOnline() ? `<div class="backend-domain-note"><span class="backend-domain-dot" aria-hidden="true"></span><strong>Marketplace em ambiente de homologação</strong><small>Créditos, promoções e pagamentos individuais ou rateados usam os registros oficiais protegidos.</small></div>` : ""}
       <section class="section"><div class="section-heading"><div><h2>Vouchers de cancelamento</h2><p>Uso único, no mesmo parceiro, em nova reserva de valor igual ou superior, dentro da validade. Você pode escolher qualquer dia e horário disponível.</p></div></div><div class="grid two">${vouchers.map((voucher) => `<article class="card voucher-card"><div class="section-heading"><div><span class="status ${["active", "active_extended"].includes(voucher.status) ? "status-ok" : voucher.status === "reserved" ? "status-warning" : "status-neutral"}">${esc(voucherStatusLabel(voucher))}</span><h3>${esc(voucher.code)}</h3></div><strong class="voucher-value">${money(voucher.value)}</strong></div><div class="detail-list"><div class="detail-line"><span>Parceiro</span><strong>${esc(voucher.venue)}</strong></div><div class="detail-line"><span>Reserva de origem</span><strong>${esc(voucher.sourceReservationId || "Não informada")}</strong></div><div class="detail-line"><span>Validade atual</span><strong>${esc(voucher.expiresAt)}</strong></div><div class="detail-line"><span>Regra de uso</span><strong>Reserva de ${money(voucher.minimumReservationValue)} ou mais</strong></div><div class="detail-line"><span>Uso</span><strong>Integral e único</strong></div><div class="detail-line"><span>Horário original</span><strong>${esc(voucher.originalTime || "—")} · ${esc(voucher.originalPeriod || "—")}</strong></div>${voucher.extensionReason ? `<div class="detail-line"><span>Prorrogação</span><strong>Validade prorrogada por disponibilidade insuficiente do parceiro.</strong></div>` : ""}${voucher.reassignedFrom ? `<div class="detail-line"><span>Realocação</span><strong>${esc(voucher.reassignmentStatus)}</strong></div>` : ""}</div>${voucherRestitutionActions(voucher)}</article>`).join("") || emptyState("V", "Nenhum voucher de cancelamento foi gerado para este usuário.")}</div></section>
       <section class="section"><div class="section-heading"><div><h2>Vouchers promocionais</h2><p>Ofertas oficiais independentes dos créditos gerados por cancelamento.</p></div></div><div class="grid">${state.promotions.filter((promo)=>!promo.deleted).map((promo) => `<article class="card"><span class="status ${promo.active ? "status-ok" : "status-neutral"}">${promo.active ? "Disponível" : "Encerrada"}</span><h3>${esc(promo.title)}</h3><p class="meta-row"><span>${esc(promo.venue)}</span><span>Código válido até ${esc(promo.validUntil)}</span></p><p class="field-help">${esc(promotionEventLabel(promo))}</p><div class="promo-code"><div><strong>${esc(promo.code)}</strong><div class="meta-row">${esc(promotionBenefitLabel(promo))}</div></div><button class="button ${state.appliedVouchers.includes(promo.code) ? "ghost" : "secondary"} small" data-action="apply-voucher" data-code="${esc(promo.code)}" ${promo.active ? "" : "disabled"}>${state.appliedVouchers.includes(promo.code) ? "Aplicado" : "Aplicar"}</button></div></article>`).join("") || emptyState("%", "Nenhum voucher promocional disponível.")}</div></section>`;
   }
@@ -9827,7 +9745,7 @@ global.TamoonMonthlyFinance={mount,summarize};
     const allSelectableSelected = selectableEntries.length > 0 && selectableEntries.every((entry) => selected.includes(entry.key));
     const dateStrip = partnerAgendaDateStrip(venue, selectedDate);
     return `${pageHeader("Portal do parceiro", "Agenda", "Uma única grade controla publicação, reservas e bloqueios do marketplace.", `<button class="button primary" data-action="new-availability">Criar agenda</button>${backendMode ? "" : `<button class="button ghost" data-action="new-partner-reservation">Reserva manual</button>`}`)}
-      ${backendMode ? `<div class="backend-domain-note"><span class="backend-domain-dot" aria-hidden="true"></span><strong>Marketplace em ambiente de homologação</strong><small>Horários com vínculo mensalista ficam destacados na própria grade; todas as informações do vínculo estão no botão Detalhes.</small></div>` : ""}
+
       ${partnerInitialImportCard(venue)}
       <section class="agenda-batch-guide"><strong>Grade única</strong><span>Todas as ações abaixo alteram imediatamente a mesma agenda consultada pelo usuário no marketplace.</span></section>
       <section class="card"><div class="section-heading agenda-published-heading"><div><h2>Agenda publicada e operacional</h2><p>Escolha o mês, o ano e o dia para consultar os horários publicados.</p></div><div class="agenda-bulk-actions"><label class="agenda-select-all"><input type="checkbox" data-action="toggle-all-availability" ${allSelectableSelected ? "checked" : ""} ${!selectableEntries.length ? "disabled" : ""}><span>Selecionar horários livres deste dia</span></label><button type="button" class="button danger small" data-action="delete-selected-availability" ${selectedCount ? "" : "disabled"}>Excluir selecionados${selectedCount ? ` (${selectedCount})` : ""}</button></div></div>
@@ -9858,6 +9776,11 @@ global.TamoonMonthlyFinance={mount,summarize};
     const transferUnread=reservation?occurrenceTransferUnreadForReservation(reservation):0;
     const base = `${chatButtonForPartner(item)}<button class="button ghost small ${transferUnread?"has-unread":""}" data-action="partner-reservation-details" data-id="${esc(item.id)}">${transferUnread?"Ver atualização":"Detalhes"}${messageBadge(transferUnread)}</button>${splitAction}`;
     if (reservation?.backendOfficial) {
+      if(reservation.receiptMode==='external'){
+        const record=canManageBackendFinance()&&!reservation.externalReceivedAt&&['confirmed','completed'].includes(reservation.statusKey)
+         ? `<button class="button secondary small" data-action="external-received" data-id="${esc(reservation.backendId)}">Registrar pagamento direto</button>` : '';
+        return base+record+(reservation.statusKey==='confirmed'?`<button class="button danger small" data-action="cancel-backend-partner-reservation" data-id="${esc(item.id)}">Cancelar reserva</button>`:'');
+      }
       const external=canManageBackendFinance()&&reservation.statusKey==="pending"&&reservation.paymentConfigured
         ?`<button class="button secondary small" data-action="register-external-receipt" data-id="${esc(reservation.id)}">Registrar recebimento externo</button>`:"";
       if(reservation.monthly)return `${base}${external}`;
@@ -9885,7 +9808,7 @@ global.TamoonMonthlyFinance={mount,summarize};
     const transferUnreadTotal=occurrenceTransferUnreadForRole("partner");
     const unreadTotal = chatUnreadTotal+transferUnreadTotal;
     return `${pageHeader("Portal do parceiro", "Reservas", "Aceite solicitações, acompanhe pagamentos e converse com o usuário após a confirmação financeira.", backendIsOnline() ? "" : `<button class="button primary" data-action="new-partner-reservation">Nova reserva manual</button>`)}
-      ${backendIsOnline() ? `<div class="backend-domain-note"><span class="backend-domain-dot" aria-hidden="true"></span><strong>Marketplace em ambiente de homologação</strong><small>Reservas, rateios e ciclos mensalistas protegidos usam a fonte oficial e notificações individuais na Comunidade.</small></div>` : ""}
+
       ${unreadTotal ? `<div class="message-alert-banner" role="status"><span class="message-alert-icon">●</span><div><strong>${esc(unreadTotal)} atualização${unreadTotal === 1 ? " nova" : "ões novas"}</strong><small>${transferUnreadTotal?"Há pedidos, propostas ou devolutivas de remarcação nas reservas destacadas.":"As reservas com conversa pendente estão destacadas abaixo."}</small></div></div>` : ""}
       <div class="toolbar"><select class="filter-select" id="partnerReservationFilter"><option>Todos</option><option>Pendente</option><option>Confirmada</option><option>Cancelada</option><option>Expirada</option></select><button class="button ghost" data-action="export-partner-reservations">Exportar CSV</button></div>
       <section class="partner-reservation-list">${items.map((item) => {
@@ -9909,7 +9832,6 @@ global.TamoonMonthlyFinance={mount,summarize};
 
   function partnerSpaces() {
     return `${pageHeader("Portal do parceiro", "Espaços", "Cadastre o tipo de cada quadra ou local, estrutura, capacidade, preço e disponibilidade.", `<button class="button primary" data-action="new-space">Cadastrar espaço</button>`)}
-      ${backendIsOnline() ? `<div class="backend-domain-note"><span class="backend-domain-dot" aria-hidden="true"></span><strong>Dados sincronizados com o Supabase staging</strong><small>Inclusões e alterações respeitam RLS e aparecem nos demais aparelhos.</small></div>` : ""}
       <section class="grid two">${state.partnerSpaces.map((space) => `<article class="card"><div class="section-heading"><div><span class="status ${statusClass(space.status)}">${esc(space.status)}</span><h2 style="margin-top:9px">${esc(space.name)}</h2><p>${esc(space.type)} · ${esc(space.floor)}</p></div></div><div class="details-grid"><div class="detail-line"><span>Capacidade</span><strong>${esc(space.capacity || "—")} pessoas</strong></div><div class="detail-line"><span>Preço-base</span><strong>${money(space.price)}</strong></div><div class="detail-line"><span>Mensalista padrão</span><strong>${money(space.monthlyPrice || 0)}</strong></div><div class="detail-line"><span>Iluminação</span><strong>${esc(space.lights)}</strong></div><div class="detail-line"><span>Coberta</span><strong>${esc(space.covered)}</strong></div></div><div class="price-row"><div class="item-actions"><button class="button ghost small" data-action="edit-space" data-id="${esc(space.id)}">Editar</button><button class="button ${space.status === "Ativo" ? "danger" : "secondary"} small" data-action="toggle-space" data-id="${esc(space.id)}">${space.status === "Ativo" ? "Desativar" : "Ativar"}</button></div></div></article>`).join("") || emptyState("◇","Nenhum espaço cadastrado para este estabelecimento.")}</section>`;
   }
 
@@ -9923,7 +9845,6 @@ global.TamoonMonthlyFinance={mount,summarize};
     const canManage=!official || canManageBackendTeam();
     const addButton=canManage ? `<button class="button primary" data-action="new-team-member">Adicionar pessoa</button>` : "";
     return `${pageHeader("Portal do parceiro", "Equipe", "Defina funções e permissões operacionais para cada colaborador.", addButton)}
-      ${official ? `<div class="backend-domain-note"><span class="backend-domain-dot" aria-hidden="true"></span><strong>Marketplace em ambiente de homologação</strong><small>Funções, permissões personalizadas e status usam a equipe oficial, com segurança, auditoria e atualização em tempo real.</small></div>` : ""}
       <section class="card"><div class="list">${state.partnerTeam.map((member) => `<div class="list-item"><div class="avatar">${initials(member.name)}</div><div class="list-item-main"><strong>${esc(member.name)}</strong><small>${esc(member.role)} · ${esc(member.email)}<br>Permissões: ${esc(member.permission)}${member.updatedAt ? ` · atualizado em ${esc(member.updatedAt)}` : ""}</small></div><span class="status ${statusClass(member.accessPending && member.active ? "Pendente" : member.status)}">${esc(member.accessPending && member.active ? "Aguardando primeiro acesso" : member.status)}</span>${canManage ? `<div class="item-actions"><button class="button ghost small" data-action="edit-team-member" data-id="${esc(member.id)}">Editar</button><button class="button ${member.status === "Ativo" ? "danger" : "secondary"} small" data-action="toggle-team-member" data-id="${esc(member.id)}">${member.status === "Ativo" ? "Desativar" : "Ativar"}</button></div>` : ""}</div>`).join("") || emptyState("♙", "Nenhuma pessoa encontrada na equipe oficial.")}</div></section>`;
   }
 
@@ -9975,13 +9896,13 @@ global.TamoonMonthlyFinance={mount,summarize};
     const items = state.promotions.filter((promo) => promotionVenueId(promo) === venueId && promotionIssuerType(promo) === "partner" && !promo.deleted);
     const history = state.promotions.filter((promo) => promotionVenueId(promo) === venueId && promotionIssuerType(promo) === "partner" && promo.deleted && promotionHasHistory(promo));
     const used=items.filter(window.MarketplacePartnerOperations.promotionUsed),available=items.filter(p=>!window.MarketplacePartnerOperations.promotionUsed(p));
-    return `${pageHeader("Portal do parceiro", "Vouchers", "Crie descontos promocionais válidos apenas para reservas do seu espaço.", `<button class="button primary" data-action="create-partner-promotion">Criar voucher</button>`)}${backendIsOnline() ? `<div class="backend-domain-note"><span class="backend-domain-dot" aria-hidden="true"></span><strong>Marketplace em ambiente de homologação</strong><small>Criação, ativação, exclusão, utilização e histórico respeitam as permissões financeiras do parceiro.</small></div>` : ""}<section class="grid two">${available.map((promo) => promotionCard(promo, true)).join("") || emptyState("%", "Nenhum voucher promocional criado pelo parceiro.")}</section>${used.length ? `<details class="card section voucher-history"><summary>Vouchers promocionais utilizados (${used.length})</summary><div class="grid two">${used.map(p=>promotionCard(p,false)).join("")}</div></details>` : ""}${history.length ? `<details class="card section voucher-history"><summary>Histórico de vouchers excluídos (${history.length})</summary><p>Vouchers excluídos que já possuem utilização permanecem para auditoria.</p><div class="detail-list">${history.map((promo)=>`<div class="detail-line"><span>${esc(promo.code)} · ${esc(promo.title)}</span><strong>${Number(promo.usedCount||0)} utilização(ões) · excluído em ${esc(promo.deletedAt||"—")}</strong></div>`).join("")}</div></details>` : ""}<div class="callout section"><strong>Aplicação no checkout</strong><p>O desconto é calculado automaticamente quando o usuário seleciona o voucher em uma reserva elegível. O valor a pagar, o rateio Pix e o cartão Asaas passam a considerar o valor já descontado.</p></div>${partnerCancellationVouchers()}`;
+    return `${pageHeader("Portal do parceiro", "Vouchers", "Crie descontos promocionais válidos apenas para reservas do seu espaço.", `<button class="button primary" data-action="create-partner-promotion">Criar voucher</button>`)}<section class="grid two">${available.map((promo) => promotionCard(promo, true)).join("") || emptyState("%", "Nenhum voucher promocional criado pelo parceiro.")}</section>${used.length ? `<details class="card section voucher-history"><summary>Vouchers promocionais utilizados (${used.length})</summary><div class="grid two">${used.map(p=>promotionCard(p,false)).join("")}</div></details>` : ""}${history.length ? `<details class="card section voucher-history"><summary>Histórico de vouchers excluídos (${history.length})</summary><p>Vouchers excluídos que já possuem utilização permanecem para auditoria.</p><div class="detail-list">${history.map((promo)=>`<div class="detail-line"><span>${esc(promo.code)} · ${esc(promo.title)}</span><strong>${Number(promo.usedCount||0)} utilização(ões) · excluído em ${esc(promo.deletedAt||"—")}</strong></div>`).join("")}</div></details>` : ""}<div class="callout section"><strong>Aplicação no checkout</strong><p>O desconto é calculado automaticamente quando o usuário seleciona o voucher em uma reserva elegível. O valor a pagar, o rateio Pix e o cartão Asaas passam a considerar o valor já descontado.</p></div>${partnerCancellationVouchers()}`;
   }
 
   function adminVouchers() {
     const activeItems = state.promotions.filter((promo) => !promo.deleted);
     const history = state.promotions.filter((promo) => promo.deleted && promotionHasHistory(promo));
-    return `${pageHeader("Administração", "Vouchers", "Crie vouchers globais ou vinculados a um parceiro e acompanhe as regras promocionais.", `<button class="button primary" data-action="create-admin-promotion">Criar voucher</button>`)}${backendIsOnline() ? `<div class="backend-domain-note"><span class="backend-domain-dot" aria-hidden="true"></span><strong>Marketplace em ambiente de homologação</strong><small>Promoções, créditos, responsáveis de pagamento e histórico financeiro usam a fonte oficial.</small></div>` : ""}<section class="grid two">${activeItems.map((promo) => promotionCard(promo, true)).join("") || emptyState("%", "Nenhum voucher promocional cadastrado.")}</section>${history.length ? `<section class="card section"><div class="section-heading"><div><h2>Histórico de vouchers excluídos</h2><p>Registros com utilização são preservados para reservas, financeiro e auditoria.</p></div></div><div class="table-wrap" style="border:0"><table><thead><tr><th>Código</th><th>Parceiro</th><th>Utilizações</th><th>Última utilização</th><th>Excluído em</th></tr></thead><tbody>${history.map((promo)=>`<tr><td>${esc(promo.code)}</td><td>${esc(promo.venue||"Todos")}</td><td>${Number(promo.usedCount||0)}</td><td>${esc(promo.lastUsedAt||"—")}</td><td>${esc(promo.deletedAt||"—")}</td></tr>`).join("")}</tbody></table></div></section>` : ""}`;
+    return `${pageHeader("Administração", "Vouchers", "Crie vouchers globais ou vinculados a um parceiro e acompanhe as regras promocionais.", `<button class="button primary" data-action="create-admin-promotion">Criar voucher</button>`)}<section class="grid two">${activeItems.map((promo) => promotionCard(promo, true)).join("") || emptyState("%", "Nenhum voucher promocional cadastrado.")}</section>${history.length ? `<section class="card section"><div class="section-heading"><div><h2>Histórico de vouchers excluídos</h2><p>Registros com utilização são preservados para reservas, financeiro e auditoria.</p></div></div><div class="table-wrap" style="border:0"><table><thead><tr><th>Código</th><th>Parceiro</th><th>Utilizações</th><th>Última utilização</th><th>Excluído em</th></tr></thead><tbody>${history.map((promo)=>`<tr><td>${esc(promo.code)}</td><td>${esc(promo.venue||"Todos")}</td><td>${Number(promo.usedCount||0)}</td><td>${esc(promo.lastUsedAt||"—")}</td><td>${esc(promo.deletedAt||"—")}</td></tr>`).join("")}</tbody></table></div></section>` : ""}`;
   }
 
   function roundFinancial(value) {
@@ -10433,7 +10354,7 @@ global.TamoonMonthlyFinance={mount,summarize};
     const registration=partnerOnboardingForPartner(state.partnerProfile.backendPartnerId);
     const typeOptions=partnerUploadDocumentTypes(registration);
     const items=documents.filter(document=>!(registration?.flow === "22x" && ["Termos de uso","Política de privacidade"].includes(document.name) && document.status === "Pendente")).map((document)=>`<div class="toggle-row partner-document-row"><div class="toggle-copy"><strong>${esc(document.name)}</strong><small>${esc(document.originalName || "Arquivo protegido")} · ${esc(document.status)}${document.updatedAt ? ` · atualizado em ${esc(document.updatedAt)}` : ""}${document.reviewNotes ? ` · parecer: ${esc(document.reviewNotes)}` : ""}</small></div><span class="status ${statusClass(document.status)}">${esc(document.status)}</span><div class="item-actions"><button type="button" class="button ghost small" data-action="open-partner-document" data-id="${esc(document.id)}">Visualizar</button><button class="button danger small" data-action="remove-partner-document" data-id="${esc(document.id)}" ${documentCanBeRemovedByPartner(document) ? "" : "disabled"}>${documentCanBeRemovedByPartner(document) ? "Excluir" : "Preservado"}</button></div></div>`).join("");
-    return `<article class="detail-group partner-documents-manager"><div class="section-heading"><div><h2>Documentos</h2><p>Arquivos privados do cadastro e da homologação.</p></div><span class="status status-ok">Supabase protegido</span></div><div class="partner-document-upload"><label class="field"><span>Tipo de documento</span><select id="partnerDocumentType">${typeOptions.map((type)=>`<option value="${esc(type)}">${esc(type === "Contrato social" ? "Contrato social, CCMEI ou equivalente" : type)}</option>`).join("")}</select></label><input id="partnerDocumentUpload" type="file" accept="application/pdf,image/jpeg,image/png" hidden><button class="button primary small" data-action="upload-partner-document">Enviar arquivo</button></div><small class="field-help">PDF, JPEG ou PNG de até 15 MB. O contrato é fornecido pela Administração e devolvido na etapa Contrato de parceria.</small><div class="detail-list partner-document-list">${items || emptyState("▤","Nenhum documento enviado ao staging.")}</div></article>`;
+    return `<article class="detail-group partner-documents-manager"><div class="section-heading"><div><h2>Documentos</h2><p>Documentos do estabelecimento com acesso restrito.</p></div><span class="status status-ok">Acesso restrito</span></div><div class="partner-document-upload"><label class="field"><span>Tipo de documento</span><select id="partnerDocumentType">${typeOptions.map((type)=>`<option value="${esc(type)}">${esc(type === "Contrato social" ? "Contrato social, CCMEI ou equivalente" : type)}</option>`).join("")}</select></label><input id="partnerDocumentUpload" type="file" accept="application/pdf,image/jpeg,image/png" hidden><button class="button primary small" data-action="upload-partner-document">Enviar arquivo</button></div><small class="field-help">PDF, JPEG ou PNG de até 15 MB. O contrato é fornecido pela Administração e devolvido na etapa Contrato de parceria.</small><div class="detail-list partner-document-list">${items || emptyState("▤","Nenhum documento enviado.")}</div></article>`;
   }
 
   function partnerRegistration() {
@@ -10443,13 +10364,13 @@ global.TamoonMonthlyFinance={mount,summarize};
     const adminRecord = adminPartnerForVenue(p.venueId);
     const group = (title, lines, action = "") => `<article class="detail-group"><div class="section-heading"><div><h2>${esc(title)}</h2></div>${action ? `<button class="button ghost small" data-action="${action}">Editar</button>` : `<span class="status status-neutral">Somente leitura</span>`}</div><div class="detail-list">${lines.map(([label,value]) => `<div class="detail-line"><span>${esc(label)}</span><strong>${esc(value)}</strong></div>`).join("")}</div></article>`;
     const backendMode = backendIsOnline();
-    return `${pageHeader("Portal do parceiro", "Cadastro", "Dados cadastrais, operacionais, contratuais, fiscais e financeiros definidos para a homologação do parceiro.")}
+    return `${pageHeader("Portal do parceiro", "Cadastro", "Consulte os dados e documentos do estabelecimento.")}
       <div class="callout"><strong>Status administrativo: ${esc(adminRecord?.status || "Não localizado")}</strong><p>Alterações realizadas pela Administração neste cadastro são sincronizadas com este Portal e com os dados públicos aplicáveis.</p></div>
-      ${backendMode ? `<div class="backend-domain-note"><span class="backend-domain-dot" aria-hidden="true"></span><strong>Marketplace em ambiente de homologação</strong><small>Empresa, responsável, endereço, espaços, fotos e documentos usam a fonte oficial protegida.</small></div>` : ""}
+
       ${profileAllowed ? `<section class="card partner-photo-manager">
         <div class="section-heading"><div><h2>Fotos do estabelecimento</h2><p>A foto favorita é usada no card do marketplace e no resumo da reserva.</p></div><div class="item-actions"><input id="partnerPhotoUpload" type="file" accept="image/jpeg,image/png,image/webp" multiple hidden><button class="button primary small" data-action="upload-partner-photos">Carregar fotos</button></div></div>
         <div class="partner-photo-grid">${(p.photos || []).map((photo) => `<article class="partner-photo-item ${photo.id === p.favoritePhotoId ? "is-favorite" : ""}"><img ${venuePhotoAttributes(photo.src, photo.storagePath)} alt="${esc(photo.name || "Foto do estabelecimento")}"><div class="partner-photo-copy"><strong>${esc(photo.name || "Foto do estabelecimento")}</strong><small>${photo.id === p.favoritePhotoId ? "Favorita · visível no marketplace" : esc(photo.uploadedAt || "")}${photo.tone ? ` · fundo ${photo.tone === "light" ? "claro" : "escuro"}` : ""}</small></div><div class="partner-photo-actions">${photo.id === p.favoritePhotoId ? `<span class="status status-ok">Favorita</span>` : `<button class="button secondary small" data-action="set-partner-favorite-photo" data-id="${esc(photo.id)}">Usar no card</button>`}<button class="button ghost small" data-action="remove-partner-photo" data-id="${esc(photo.id)}" ${photo.id === p.favoritePhotoId && (p.photos || []).length === 1 ? "disabled" : ""}>Remover</button></div></article>`).join("") || emptyState("▧", "Nenhuma foto carregada.")}</div>
-        <small class="field-help">Até 6 fotos JPEG, PNG ou WebP. ${backendMode ? "As imagens são reduzidas no navegador e enviadas ao Storage protegido do staging." : "No fallback local, as imagens permanecem somente neste navegador."}</small>
+        <small class="field-help">Até 6 fotos JPEG, PNG ou WebP. ${backendMode ? "As imagens são otimizadas antes do envio." : "As imagens ficam salvas neste navegador."}</small>
       </section>
       <section class="details-grid">
         ${group("Empresa", [["Nome fantasia",p.tradeName],["Razão social",p.legalName],["CNPJ",p.cnpj],...(backendMode ? [] : [["Natureza jurídica",p.legalNature]]),...(backendMode ? [] : [["Regime tributário",p.taxRegime],["Atividade declarada",p.declaredActivity],["Inscrição municipal",p.municipalRegistration]])], "edit-company-data")}
@@ -10864,9 +10785,9 @@ global.TamoonMonthlyFinance={mount,summarize};
     const activeUsers = state.adminUsers.filter((item) => item.status === "Ativo").length;
     const pendingReservations = state.reservations.filter((item) => item.statusKey === "pending").length;
     return `${pageHeader("Administração", "Visão geral", "Acompanhe pendências e acesse os cadastros sem excesso de informações na tela.", `<button class="button primary" data-action="review-next-partner">Analisar parceiro</button><button class="button ghost" data-action="export-admin-overview">Exportar resumo</button>`)}
-      <section class="stats-grid">${stat(state.adminPartners.length, "parceiros")}${stat(pendingPartners + appRequests, "em homologação", `${appRequests} solicitações pelo app`)}${stat(activeUsers, "usuários ativos")}${stat(pendingReservations, "reservas pendentes")}</section>
+      <section class="stats-grid">${stat(state.adminPartners.length, "parceiros")}${stat(pendingPartners + appRequests, "em análise", `${appRequests} solicitações pelo app`)}${stat(activeUsers, "usuários ativos")}${stat(pendingReservations, "reservas pendentes")}</section>
       <section class="card section"><div class="section-heading"><div><h2>Solicitações recebidas</h2><p>Formulários enviados pelo aplicativo, aguardando parecer.</p></div><button class="button ghost small" data-nav="partners">Ver histórico</button></div><div class="list">${partnerApplicationRows(pendingPartnerApplications())}</div></section>
-      <section class="grid two"><article class="card"><div class="section-heading"><div><h2>Fila de parceiros</h2><p>Solicitações pelo app e cadastros em homologação</p></div><button class="button ghost small" data-nav="partners">Ver todos</button></div><div class="list">${state.adminPartners.filter((item) => ["Pendente","Em análise"].includes(item.status)).map((partner) => `<div class="list-item"><div class="avatar">${initials(partner.tradeName)}</div><div class="list-item-main"><strong>${esc(partner.tradeName)}</strong><small>${esc(partner.city)} · ${esc(partner.source || "Administração")} · completude ${esc(partner.score)}%</small></div><span class="status ${statusClass(partner.status)}">${esc(partner.status)}</span><button class="button ghost small" data-action="admin-partner-details" data-id="${partner.id}">Abrir</button></div>`).join("") || emptyState("◇", "Nenhum parceiro aguardando análise.")}</div></article><article class="card"><div class="section-heading"><div><h2>Segurança do staging</h2><p>Integrações críticas isoladas</p></div><button class="button ghost small" data-nav="settings">Configurar</button></div><div class="toggle-row"><div class="toggle-copy"><strong>Pagamentos reais</strong><small>Bloqueado no código</small></div><span class="status status-danger">Desativado</span></div><div class="toggle-row"><div class="toggle-copy"><strong>Banco de produção</strong><small>Nenhuma conexão configurada</small></div><span class="status status-danger">Isolado</span></div><div class="toggle-row"><div class="toggle-copy"><strong>Uso sem conexão</strong><small>O piloto exige autenticação e conexão com o ambiente de testes</small></div><span class="status status-danger">Desativado</span></div></article></section>`;
+      <section class="grid two"><article class="card"><div class="section-heading"><div><h2>Fila de parceiros</h2><p>Solicitações pelo app e cadastros em análise</p></div><button class="button ghost small" data-nav="partners">Ver todos</button></div><div class="list">${state.adminPartners.filter((item) => ["Pendente","Em análise"].includes(item.status)).map((partner) => `<div class="list-item"><div class="avatar">${initials(partner.tradeName)}</div><div class="list-item-main"><strong>${esc(partner.tradeName)}</strong><small>${esc(partner.city)} · ${esc(partner.source || "Administração")} · completude ${esc(partner.score)}%</small></div><span class="status ${statusClass(partner.status)}">${esc(partner.status)}</span><button class="button ghost small" data-action="admin-partner-details" data-id="${partner.id}">Abrir</button></div>`).join("") || emptyState("◇", "Nenhum parceiro aguardando análise.")}</div></article><article class="card"><div class="section-heading"><div><h2>Configurações do marketplace</h2></div><button class="button ghost small" data-nav="settings">Configurar</button></div><div class="detail-list"><div class="detail-line"><span>Novos cadastros de parceiros</span><strong>${state.settings.newPartners ? "Abertos" : "Fechados"}</strong></div><div class="detail-line"><span>Vouchers</span><strong>${state.settings.vouchersEnabled ? "Habilitados" : "Desabilitados"}</strong></div></div></article></section>`;
   }
 
   function adminPartnerActions(partner) {
@@ -10953,7 +10874,6 @@ global.TamoonMonthlyFinance={mount,summarize};
       (!dateFilter || ptDateToIso(item.date) === dateFilter)
     );
     return `${pageHeader("Administração", "Reservas", "Acompanhe o status operacional e filtre por parceiro, usuário ou data.")}
-      ${backendIsOnline() ? `<div class="backend-domain-note"><span class="backend-domain-dot" aria-hidden="true"></span><strong>Marketplace em ambiente de homologação</strong><small>A Administração acompanha reservas, rateios, ciclos mensalistas, suspensão financeira e notificações protegidas.</small></div>` : ""}
       <div class="toolbar admin-reservation-filters"><select class="filter-select" id="adminReservationPartner"><option value="Todos">Todos os parceiros</option>${partners.map((name)=>`<option ${name===partnerFilter?"selected":""}>${esc(name)}</option>`).join("")}</select><select class="filter-select" id="adminReservationUser"><option value="Todos">Todos os usuários</option>${users.map((name)=>`<option ${name===userFilter?"selected":""}>${esc(name)}</option>`).join("")}</select><label class="admin-date-filter"><span>Data</span><input id="adminReservationDate" type="date" value="${esc(dateFilter)}"></label><select class="filter-select" id="adminReservationFilter"><option value="Todos">Todos os status</option><option>Reserva pendente</option><option>Confirmada</option><option>Cancelada</option><option>Expirada</option></select><button class="button ghost" data-action="clear-admin-reservation-filters">Limpar filtros</button><button class="button ghost" data-action="export-admin-reservations">Exportar CSV</button></div>
       <div class="table-wrap"><table><thead><tr><th>Reserva</th><th>Parceiro</th><th>Usuário</th><th>Data</th><th>Valor</th><th>Pagamento</th><th>Status</th><th>Ações</th></tr></thead><tbody>${items.map((item) => { const visual = reservationStatus(reservationDisplayKey(item)); return `<tr><td>${esc(item.id)}</td><td>${esc(item.venue)}</td><td>${esc(item.user)}</td><td>${esc(item.date)} · ${esc(item.time)}</td><td>${money(item.value)}</td><td>${esc(paymentResponsibilitySummary(item))}</td><td><span class="status ${visual.status}">${visual.label}</span></td><td><div class="item-actions">${adminReservationActions(item)}</div></td></tr>`; }).join("")}</tbody></table></div>`;
   }
@@ -11000,7 +10920,7 @@ global.TamoonMonthlyFinance={mount,summarize};
     const history=`<section class="card"><div class="section-heading"><div><h2>Vouchers de cancelamento</h2><p>Vouchers novos: 90 dias, uso único e sem prorrogação automática. Créditos anteriores mantêm as condições aceitas.</p></div></div><div class="table-wrap" style="border:0"><table><thead><tr><th>Voucher</th><th>Parceiro</th><th>Valor</th><th>Uso</th><th>Faixa de oferta do parceiro</th><th>Datas ofertadas</th><th>Validade</th><th>Status</th><th>Ação</th></tr></thead><tbody>${vouchers.map((voucher) => `<tr><td>${esc(voucher.code)}</td><td>${esc(voucher.venue)}</td><td>${money(voucher.value)}</td><td>${voucher.eligibleBookingMode === "monthly" ? "Somente mensalista" : "Avulsa ou mensalista"}</td><td>${voucher.cancellationFlowVersion==="marketplace-cancellation-7d-v1"?"Qualquer horário disponível":`${esc(voucher.originalTime || "—")} · ${esc(voucher.compatibilityWindow || "—")}`}</td><td>${voucher.cancellationFlowVersion==="marketplace-cancellation-7d-v1"?"Não aplicável":`${esc(voucher.compatibleDatesCount || 0)}/${esc(voucher.minimumCompatibleDates || state.settings.voucherMinimumCompatibleDates)}`}</td><td>${esc(voucher.expiresAt)}</td><td><span class="status ${["active", "active_extended"].includes(voucher.status) ? "status-ok" : voucher.status === "reserved" ? "status-warning" : "status-neutral"}">${esc(voucherStatusLabel(voucher))}</span></td><td>${["active", "active_extended"].includes(voucher.status) ? (voucher.backendOfficial ? "Responsabilidade ativa" : `<button class="button ghost small" data-action="reassign-cancellation-voucher" data-id="${esc(voucher.id)}">Ressarcir e realocar</button>`) : "—"}</td></tr>`).join("") || `<tr><td colspan="9">Nenhum voucher gerado.</td></tr>`}</tbody></table></div></section>
       <section class="card section"><div class="section-heading"><div><h2>Cancelamentos e reembolsos</h2><p>O responsável pelo cancelamento suporta a consequência financeira aplicável.</p></div></div><div class="table-wrap" style="border:0"><table><thead><tr><th>Registro</th><th>Reserva</th><th>Responsável</th><th>Modalidade</th><th>Reembolso</th><th>Taxas</th></tr></thead><tbody>${cancellations.map((item) => `<tr><td>${esc(item.id)}</td><td>${esc(item.reservationId || item.partnerReservationId)}</td><td>${esc(cancellationSourceLabel(item.source))}</td><td>${item.mode === "voucher" ? (item.voucherCount>0?`${item.voucherCount} vouchers individuais · ${money(item.voucherTotal)}`:"Voucher") : item.mode === "refund" ? "Reembolso integral" : "Sem compensação"}</td><td>${money(item.refundValue || 0)}</td><td>${item.feeResponsibility ? esc(cancellationSourceLabel(item.feeResponsibility)) : "Não aplicável"}</td></tr>`).join("") || `<tr><td colspan="6">Nenhum cancelamento processado.</td></tr>`}</tbody></table></div></section>
       <section class="card section"><div class="section-heading"><div><h2>Análises excepcionais</h2><p>Cancelamentos fora do prazo submetidos conjuntamente ao Tâmo On e ao parceiro.</p></div></div><div class="table-wrap" style="border:0"><table><thead><tr><th>Solicitação</th><th>Reserva</th><th>Parceiro</th><th>Status</th><th>Decisões</th></tr></thead><tbody>${(state.cancellationExceptionReviews || []).filter((review)=>selected==="Todos" || reservationIds.has(review.reservationId)).map((review) => `<tr><td>${esc(review.id)}</td><td>${esc(review.reservationId)}</td><td>${esc(review.venue)}</td><td><span class="status status-warning">${esc(review.status)}</span></td><td>Tâmo On: ${esc(review.tamoDecision)} · Parceiro: ${esc(review.partnerDecision)}</td></tr>`).join("") || `<tr><td colspan="5">Nenhuma análise excepcional pendente.</td></tr>`}</tbody></table></div></section>
-      <div class="callout section"><strong>Regra contábil simulada</strong><p>O pagamento que originou o voucher permanece no exercício original. Cancelamentos do parceiro ou do Tâmo On geram reembolso integral e os custos ficam com o responsável. Fora do prazo, não há crédito automático.</p></div>`;
+      <div class="callout section"><strong>Registro de pagamentos e vouchers</strong><p>O pagamento que originou o voucher permanece no exercício original. Cancelamentos do parceiro ou do Tâmo On geram reembolso integral e os custos ficam com o responsável. Fora do prazo, não há crédito automático.</p></div>`;
     return history;
   }
 
@@ -11015,8 +10935,8 @@ global.TamoonMonthlyFinance={mount,summarize};
   function adminSettings() {
     const settings = state.settings;
     const toggle = (key,title,help,locked=false) => `<div class="toggle-row"><div class="toggle-copy"><strong>${esc(title)}</strong><small>${esc(help)}</small></div><button class="switch ${settings[key] ? "on" : ""}" data-action="toggle-setting" data-key="${esc(key)}" aria-pressed="${settings[key]}" ${locked ? "disabled" : ""}></button></div>`;
-    return `${pageHeader("Administração", "Configurações", "Controles do ambiente de homologação. Pagamentos reais permanecem bloqueados.", `<button class="button ghost" data-action="edit-commercial-settings">Editar regras comerciais</button>`)}
-      <section class="grid two"><article class="card"><h2>Operação</h2>${toggle("marketplaceEnabled","Área de parceiros","Exibe as áreas demonstrativas.")}${toggle("newPartners","Novos cadastros","Permite incluir parceiros fictícios.")}${toggle("vouchersEnabled","Vouchers","Exibe créditos de cancelamento e vouchers promocionais.")}${toggle("notificationEmails","Avisos por e-mail","Simulação de comunicações operacionais.")}</article><article class="card"><h2>Regras comerciais</h2><div class="detail-list" style="margin-top:14px"><div class="detail-line"><span>Taxa anterior ao plano</span><strong>${esc(settings.defaultCommission)}%</strong></div><div class="detail-line"><span>Tarifa Pix Asaas</span><strong>${money(settings.asaasPixFixedFee)} por transação</strong></div><div class="detail-line"><span>Tarifa cartão Asaas</span><strong>${money(settings.asaasCardFixedFee)} + ${String(settings.asaasCardPercentageFee).replace(".",",")}%</strong></div><div class="detail-line"><span>Prazo do usuário</span><strong>${esc(settings.cancellationHours)} horas</strong></div><div class="detail-line"><span>Validade nominal</span><strong>${esc(settings.voucherValidityDays)} dias</strong></div><div class="detail-line"><span>Faixa compatível</span><strong>± ${esc(settings.voucherCompatibilityWindowHours)} horas</strong></div><div class="detail-line"><span>Mínimo de datas</span><strong>${esc(settings.voucherMinimumCompatibleDates)}</strong></div><div class="detail-line"><span>Prorrogação</span><strong>${esc(settings.voucherExtensionDays)} dias</strong></div><div class="detail-line"><span>Persistência</span><strong>LocalStorage do navegador</strong></div></div></article></section>
+    return `${pageHeader("Administração", "Configurações", "Gerencie cadastros, vouchers e regras comerciais.", `<button class="button ghost" data-action="edit-commercial-settings">Editar regras comerciais</button>`)}
+      <section class="grid two"><article class="card"><h2>Operação</h2>${toggle("marketplaceEnabled","Área de parceiros","Disponibiliza as áreas do marketplace.")}${toggle("newPartners","Novos cadastros","Permite receber solicitações de cadastro.")}${toggle("vouchersEnabled","Vouchers","Exibe créditos de cancelamento e vouchers promocionais.")}${toggle("notificationEmails","Avisos por e-mail","Preferência de envio de avisos operacionais.")}</article><article class="card"><h2>Regras comerciais</h2><div class="detail-list" style="margin-top:14px"><div class="detail-line"><span>Taxa anterior ao plano</span><strong>${esc(settings.defaultCommission)}%</strong></div><div class="detail-line"><span>Tarifa Pix Asaas</span><strong>${money(settings.asaasPixFixedFee)} por transação</strong></div><div class="detail-line"><span>Tarifa cartão Asaas</span><strong>${money(settings.asaasCardFixedFee)} + ${String(settings.asaasCardPercentageFee).replace(".",",")}%</strong></div><div class="detail-line"><span>Prazo do usuário</span><strong>${esc(settings.cancellationHours)} horas</strong></div><div class="detail-line"><span>Validade nominal</span><strong>${esc(settings.voucherValidityDays)} dias</strong></div><div class="detail-line"><span>Faixa compatível</span><strong>± ${esc(settings.voucherCompatibilityWindowHours)} horas</strong></div><div class="detail-line"><span>Mínimo de datas</span><strong>${esc(settings.voucherMinimumCompatibleDates)}</strong></div><div class="detail-line"><span>Prorrogação</span><strong>${esc(settings.voucherExtensionDays)} dias</strong></div><div class="detail-line"><span>Persistência</span><strong>LocalStorage do navegador</strong></div></div></article></section>
       <section class="card section"><h2>Canais de recebimento</h2><p>Pix e cartão de crédito pelo Asaas, ou pagamento externo diretamente ao parceiro. O valor repassável é uma apuração financeira; transferências realizadas aparecem separadamente como repasse comprovado.</p></section>
       <section class="section"><button class="button danger" data-action="reset-local-data">Restaurar dados iniciais</button></section>`;
   }
@@ -11257,7 +11177,7 @@ global.TamoonMonthlyFinance={mount,summarize};
     if(updated&&detailDialog.open&&detailDialog.dataset.view==="monthly-request-chat"&&detailDialog.dataset.requestId===requestId)await openMonthlyLinkRequestConversation(updated,{refresh:true});
   }
 
-  function openMonthlyCycleActivation(cycle, venue, day, slot) {
+  async function openMonthlyCycleActivation(cycle, venue, day, slot) {
     if (state.role === "user" && !canManageMonthlySubject(cycle)) {
       showToast("Você não tem permissão para administrar este vínculo mensalista.");
       return;
@@ -11267,6 +11187,10 @@ global.TamoonMonthlyFinance={mount,summarize};
       return;
     }
     const reservation=(state.reservations||[]).find((item)=>item.monthlyCycleId===cycle.id||item.backendId===cycle.reservationId);
+    if(reservation?.receiptMode==='external'||cycle.status==='external'){
+      openDetail({eyebrow:"Mensalista",title:"Reserva confirmada",body:`<p>Pagamento direto ao estabelecimento.</p><p>Valor do ciclo: ${money(cycle.monthlyTotal)}</p>`});
+      return;
+    }
     const startTime=slot?.time||cycle.link.startTime||reservation?.time||"";
     const endTime=slot?slotEndTime(slot):cycle.link.endTime||reservation?.endTime||"";
     const displayPeriod=startTime&&endTime?timeRange(startTime,endTime):"Horário protegido";
@@ -11274,6 +11198,20 @@ global.TamoonMonthlyFinance={mount,summarize};
     const displaySpace=slot?normalizedSlotSpace(slot):cycle.spaceName||reservation?.space||"Espaço mensalista";
     if(!reservation){
       const reviewedTotal=Number(cycle.monthlyTotal);
+      let mode;
+      const identity=backendRuntime.identityId;
+      try{mode=await window.MarketplaceBackend.rpc('reservation_receipt_mode',{p_venue_id:venue?.backendVenueId||cycle.link.venueId});}
+      catch{showToast("Não foi possível consultar a forma de pagamento.");return;}
+      if(identity!==backendRuntime.identityId||!['external','asaas','legacy'].includes(mode))return;
+      if(mode==='external'){
+        askConfirm({title:"Confirmar reserva mensalista",message:`${displayDate} · ${displaySpace}. O valor de ${money(reviewedTotal)} será pago diretamente ao estabelecimento.`,
+          confirmLabel:"Confirmar reserva",onConfirm:async()=>{
+            const result=await runBackendMutation("Reserva mensalista confirmada. Pagamento direto ao estabelecimento.",()=>window.MarketplaceBackend.rpc('book_cycle_with_receipt_mode',{
+              p_cycle:cycle.id,p_total:reviewedTotal,p_policy:"marketplace-cancellation-7d-v1",p_accepted:true,p_expected:mode}));
+            if(result){state.activePage.user="reservations";state.userReservationTab="monthly";saveState();render();}
+          }});
+        return;
+      }
       openForm({
         eyebrow:"Mensalista protegido",
         title:`Confirmar pré-reserva de ${cycle.groupName}`,
@@ -11285,7 +11223,7 @@ global.TamoonMonthlyFinance={mount,summarize};
         ],
         onSubmit:async(data)=>{
           if(data.monthly_policy_accepted!=="true")return markFormFieldInvalid("monthlyPolicy","Campo obrigatório: aceite as regras para criar a pré-reserva.");
-          const result=await runBackendMutation("Pré-reserva mensalista criada. Defina o pagamento em Minhas reservas.",()=>window.MarketplaceBackend.activateMonthlyCyclePrebooking({monthlyCycleId:cycle.id,expectedTotal:reviewedTotal,policyVersion:"marketplace-cancellation-7d-v1",policyAccepted:true}));
+          const result=await runBackendMutation("Pré-reserva mensalista criada. Defina o pagamento em Minhas reservas.",()=>window.MarketplaceBackend.rpc('book_cycle_with_receipt_mode',{p_cycle:cycle.id,p_total:reviewedTotal,p_policy:"marketplace-cancellation-7d-v1",p_accepted:true,p_expected:mode}));
           if(!result)return false;
           state.activePage.user="reservations";
           state.userReservationTab="monthly";
@@ -11350,6 +11288,23 @@ global.TamoonMonthlyFinance={mount,summarize};
     return true;
   }
 
+  let reviewedVenueMode=null,receiptRead=0;
+  async function reviewVenueReceipts(venue) {
+    const n=++receiptRead, note=document.getElementById('reservationReceiptNotice');
+    reviewedVenueMode=null;reservationAutomationPreview.hidden=false;
+    document.getElementById('confirmReservation').textContent='Fazer pré-reserva';
+    if(!backendIsOnline() || !venue.backendVenueId){note.hidden=true;return;}
+    note.hidden=false;note.textContent='Consultando a forma de pagamento do estabelecimento…';
+    try{
+      const mode=await window.MarketplaceBackend.rpc('reservation_receipt_mode',{p_venue_id:venue.backendVenueId});
+      if(n!==receiptRead||selectedReservation?.venue?.id!==venue.id)return;
+      if(!['asaas','external','legacy'].includes(mode))throw Error();
+      reviewedVenueMode={id:venue.id,mode};
+      note.textContent=mode==='external'?'Pagamento direto ao estabelecimento. A confirmação reserva o horário na agenda.':'Pagamento pelo aplicativo após a criação da pré-reserva.';
+      reservationAutomationPreview.hidden=mode==='external';
+      if(mode==='external')document.getElementById('confirmReservation').textContent='Confirmar reserva';
+    }catch{if(n===receiptRead)note.textContent='Forma de pagamento indisponível. Reabra o horário para consultar novamente.';}
+  }
   function openReservation(venueId, time, shortDate, requestedEndTime = "", requestedSpace = "", requestedSlotId = "") {
     const venue = state.venues.find((item) => item.id === venueId);
     if (!venue) return;
@@ -11394,6 +11349,7 @@ global.TamoonMonthlyFinance={mount,summarize};
     populateReservationGroups();
     if (detailDialog.open) detailDialog.close();
     reservationDialog.showModal();
+    reviewVenueReceipts(selectedReservation.venue);
     focusDialog(reservationDialog);
   }
 
@@ -11491,7 +11447,7 @@ global.TamoonMonthlyFinance={mount,summarize};
       const validDate=new Date(`${data.validUntil}T12:00:00`);
       if (backendIsOnline()) {
         const partnerId=venueId==="all"?null:(venue?.backendPartnerId||state.partnerProfile.backendPartnerId||null);
-        const result=await runBackendMutation(`Voucher ${code} criado no staging.`,()=>window.MarketplaceBackend.createPromotionalVoucher({
+        const result=await runBackendMutation(`Voucher ${code} criado.`,()=>window.MarketplaceBackend.createPromotionalVoucher({
           title:String(data.title||"").trim(),
           code,
           discountType:data.discountType,
@@ -11526,8 +11482,8 @@ global.TamoonMonthlyFinance={mount,summarize};
       <div class="detail-group"><h3>Empresa</h3><div class="detail-list"><div class="detail-line"><span>Razão social</span><strong>${esc(partner.legalName)}</strong></div><div class="detail-line"><span>CNPJ</span><strong>${esc(partner.cnpj)}</strong></div><div class="detail-line"><span>Cidade</span><strong>${esc(partner.city)}</strong></div>${onboarding?.flow === "22x" ? "" : `<div class="detail-line"><span>Atividade declarada</span><strong>${esc(partner.activity)}</strong></div>`}${onboarding?.flow === "22x" ? "" : `<div class="detail-line"><span>Regime tributário</span><strong>${esc(partner.taxRegime)}</strong></div>`}</div></div>
       <div class="detail-group"><h3>Responsável</h3><div class="detail-list"><div class="detail-line"><span>Nome</span><strong>${esc(partner.responsible)}</strong></div><div class="detail-line"><span>E-mail da conta</span><strong>${esc(partner.email)}</strong></div><div class="detail-line"><span>E-mail secundário</span><strong>${esc(partner.secondaryEmail || "Não informado")}</strong></div><div class="detail-line"><span>Telefone</span><strong>${esc(partner.phone)}</strong></div><div class="detail-line"><span>Tipos de espaço</span><strong>${esc(partner.types)}</strong></div></div></div>
       <div class="detail-group"><h3>Contrato e aceites</h3><div class="detail-list"><div class="detail-line"><span>Contrato</span><strong>${esc(partner.contract)}</strong></div><div class="detail-line"><span>Termos</span><strong>${esc(partner.terms || "Pendente")}</strong></div><div class="detail-line"><span>Privacidade</span><strong>${esc(partner.privacy || "Pendente")}</strong></div>${onboarding?.flow === "22x" ? "" : `<div class="detail-line"><span>Documento fiscal</span><strong>${esc(partner.fiscal)}</strong></div>`}<div class="detail-line"><span>Taxa anterior ao plano</span><strong>${esc(partner.commission)}%</strong></div></div></div>
-      <div class="detail-group"><h3>Homologação</h3><div class="detail-list"><div class="detail-line"><span>Origem</span><strong>${esc(partner.source || "Administração")}</strong></div>${application ? `<div class="detail-line"><span>Solicitação</span><strong>${esc(application.id)} · ${esc(application.requestedAt || "")}</strong></div>` : ""}<div class="detail-line"><span>Dados bancários</span><strong>${esc(partner.banking)}</strong></div><div class="detail-line"><span>Status</span><strong>${esc(partner.status)}</strong></div><div class="detail-line"><span>Completude</span><strong>${esc(partner.score)}%</strong></div><div class="detail-line"><span>Vouchers ativos</span><strong>${esc(activeVoucherLiability(partner.venueId).count)} · ${money(activeVoucherLiability(partner.venueId).value)}</strong></div><div class="progress"><span style="width:${Math.min(100,partner.score)}%"></span></div></div></div>
-      <div class="detail-group"><h3>Documentos do Portal</h3><div class="detail-list">${docs.map((doc) => `<div class="toggle-row partner-document-row"><div class="toggle-copy"><strong>${esc(doc.name)}</strong><small>${esc(doc.originalName || "Arquivo protegido")} · ${esc(doc.uploadedAt || "")}${doc.reviewNotes ? ` · parecer: ${esc(doc.reviewNotes)}` : ""}</small></div><span class="status ${statusClass(doc.status)}">${esc(doc.status)}</span>${doc.backendId ? `<div class="item-actions"><button type="button" class="button ghost small" data-action="open-partner-document" data-id="${esc(doc.id)}">Visualizar</button>${partnerOnboardingForPartner(partnerId)?.flow === "22x" && ["Contrato de parceria","Termos de uso","Política de privacidade","Dados bancários"].includes(doc.name) ? "" : `<button class="button secondary small" data-action="review-partner-document" data-id="${esc(doc.id)}" data-partner-id="${esc(partnerId)}">Revisar</button>`}</div>` : ""}</div>`).join("") || `<p class="dialog-description">Nenhum documento enviado ao staging.</p>`}</div></div>
+      <div class="detail-group"><h3>Análise do cadastro</h3><div class="detail-list"><div class="detail-line"><span>Origem</span><strong>${esc(partner.source || "Administração")}</strong></div>${application ? `<div class="detail-line"><span>Solicitação</span><strong>${esc(application.id)} · ${esc(application.requestedAt || "")}</strong></div>` : ""}<div class="detail-line"><span>Dados bancários</span><strong>${esc(partner.banking)}</strong></div><div class="detail-line"><span>Status</span><strong>${esc(partner.status)}</strong></div><div class="detail-line"><span>Completude</span><strong>${esc(partner.score)}%</strong></div><div class="detail-line"><span>Vouchers ativos</span><strong>${esc(activeVoucherLiability(partner.venueId).count)} · ${money(activeVoucherLiability(partner.venueId).value)}</strong></div><div class="progress"><span style="width:${Math.min(100,partner.score)}%"></span></div></div></div>
+      <div class="detail-group"><h3>Documentos do Portal</h3><div class="detail-list">${docs.map((doc) => `<div class="toggle-row partner-document-row"><div class="toggle-copy"><strong>${esc(doc.name)}</strong><small>${esc(doc.originalName || "Arquivo protegido")} · ${esc(doc.uploadedAt || "")}${doc.reviewNotes ? ` · parecer: ${esc(doc.reviewNotes)}` : ""}</small></div><span class="status ${statusClass(doc.status)}">${esc(doc.status)}</span>${doc.backendId ? `<div class="item-actions"><button type="button" class="button ghost small" data-action="open-partner-document" data-id="${esc(doc.id)}">Visualizar</button>${partnerOnboardingForPartner(partnerId)?.flow === "22x" && ["Contrato de parceria","Termos de uso","Política de privacidade","Dados bancários"].includes(doc.name) ? "" : `<button class="button secondary small" data-action="review-partner-document" data-id="${esc(doc.id)}" data-partner-id="${esc(partnerId)}">Revisar</button>`}</div>` : ""}</div>`).join("") || `<p class="dialog-description">Nenhum documento enviado.</p>`}</div></div>
       <div class="detail-group"><h3>Equipe e acessos</h3><div class="detail-list">${team.map((member)=>`<div class="toggle-row"><div class="toggle-copy"><strong>${esc(member.name)}</strong><small>${esc(member.role)} · ${esc(member.email)}<br>${esc(member.permission)}</small></div><span class="status ${statusClass(member.status)}">${esc(member.status)}</span></div>`).join("") || `<p class="dialog-description">Nenhum membro vinculado ao parceiro.</p>`}</div></div>
     </div>${partnerApplicationDecisionActions(application,onboarding)}`;
   }
@@ -11557,7 +11513,7 @@ global.TamoonMonthlyFinance={mount,summarize};
     if(!hasPartnerPermission("manage_spaces")) {showToast("Acesso Restrito.");return null;}
     const venueId = state.partnerProfile.backendVenueId;
     if (!venueId) { showToast("Cadastre primeiro o endereço do estabelecimento."); return; }
-    return runBackendMutation(item ? "Espaço atualizado no staging." : "Espaço cadastrado no staging.", async () => {
+    return runBackendMutation(item ? "Espaço atualizado." : "Espaço cadastrado.", async () => {
       const payload = backendSpacePayload(data);
       if (item?.backendId) return window.MarketplaceBackend.updateVenueSpace(item.backendId, payload);
       return window.MarketplaceBackend.createVenueSpace(venueId, payload);
@@ -11574,7 +11530,7 @@ global.TamoonMonthlyFinance={mount,summarize};
     const p = state.partnerProfile;
     if (!p.backendPartnerId) return;
     if (action === "edit-company-data") {
-      await runBackendMutation("Dados da empresa atualizados no staging.", async () => {
+      await runBackendMutation("Dados da empresa atualizados.", async () => {
         await window.MarketplaceBackend.updatePartnerProfile(p.backendPartnerId, {
           trade_name: String(data.tradeName || "").trim(),
           legal_name: String(data.legalName || "").trim(),
@@ -11587,7 +11543,7 @@ global.TamoonMonthlyFinance={mount,summarize};
       return;
     }
     if (action === "edit-responsible-data") {
-      await runBackendMutation("Responsável e contatos atualizados no staging.", () => window.MarketplaceBackend.updatePartnerProfile(p.backendPartnerId, {
+      await runBackendMutation("Responsável e contatos atualizados.", () => window.MarketplaceBackend.updatePartnerProfile(p.backendPartnerId, {
         responsible_name: String(data.responsibleName || "").trim() || null,
         email: String(data.email || "").trim() || null,
         secondary_email: String(data.secondaryEmail || "").trim() || null,
@@ -11596,7 +11552,7 @@ global.TamoonMonthlyFinance={mount,summarize};
       return;
     }
     if (action === "edit-address-data") {
-      await runBackendMutation("Endereço atualizado no staging e no marketplace.", async () => {
+      await runBackendMutation("Endereço atualizado.", async () => {
         const venuePatch = {
           street: String(data.street || "").trim() || null,
           street_number: String(data.streetNumber || "").trim() || null,
@@ -11795,7 +11751,7 @@ global.TamoonMonthlyFinance={mount,summarize};
         const officialExpired = reservationIsExpired(reservation);
         const officialCancelled = Boolean(reservation.backendOfficial && reservation.statusKey === "cancelled" && !officialExpired);
         const publicationEndpoint = officialCancelled ? "supabase.marketplace_events.cancelled" : officialConfirmed && reservation.eventPublicationStatus === "published" ? "supabase.marketplace_events.published" : linkedEvent?.publicationEndpoint || "Aguardando pagamento";
-        const notificationStatus = officialExpired ? "Expiração registrada" : officialCancelled ? "Cancelamento comunicado" : officialConfirmed ? "Notificações registradas no staging" : reservation.pushStatus || linkedEvent?.pushStatus || "Não iniciado";
+        const notificationStatus = officialExpired ? "Expiração registrada" : officialCancelled ? "Cancelamento comunicado" : officialConfirmed ? "Notificações registradas" : reservation.pushStatus || linkedEvent?.pushStatus || "Não iniciado";
         const notificationRecipients = officialCancelled || officialConfirmed ? "Usuário e responsáveis do parceiro" : latestPush ? `${latestPush.recipients} membros` : "Aguardando publicação";
         const communitySplitNotification = reservation.pixSplit ? communitySplitNotificationForReservation(reservation) : null;
         const notificationEndpoint = communitySplitNotification ? "supabase.community_marketplace_notifications" : officialCancelled || officialConfirmed ? "supabase.notifications" : latestPush?.endpoint || "push.group_members";
@@ -11910,7 +11866,7 @@ global.TamoonMonthlyFinance={mount,summarize};
       const adminCanManage = state.role === "admin";
       if (promo && !promo.deleted && (partnerCanManage || adminCanManage)) {
         if (backendIsOnline() && promo.backendId) {
-          runBackendMutation(`Voucher ${promo.code} ${promo.active ? "desativado" : "ativado"} no staging.`, () => window.MarketplaceBackend.setPromotionalVoucherActive(promo.backendId, !promo.active));
+          runBackendMutation(`Voucher ${promo.code} ${promo.active ? "desativado" : "ativado"}.`, () => window.MarketplaceBackend.setPromotionalVoucherActive(promo.backendId, !promo.active));
         } else {
           promo.active = !promo.active; saveState(); render(); showToast(`Voucher ${promo.code} ${promo.active ? "ativado" : "desativado"}.`);
         }
@@ -11925,7 +11881,7 @@ global.TamoonMonthlyFinance={mount,summarize};
       const hasHistory = promotionHasHistory(promo);
       askConfirm({title:"Excluir voucher",message:hasHistory ? `O voucher ${promo.code} já foi utilizado. Ele será retirado das ofertas, mas permanecerá no histórico das reservas e do financeiro.` : `Excluir definitivamente o voucher ${promo.code}?`,confirmLabel:"Excluir voucher",onConfirm:async()=>{
         if (backendIsOnline() && promo.backendId) {
-          await runBackendMutation(hasHistory ? "Voucher retirado das ofertas e preservado no histórico oficial." : "Voucher excluído do staging.", () => window.MarketplaceBackend.deleteVoucher(promo.backendId));
+          await runBackendMutation(hasHistory ? "Voucher retirado das ofertas e preservado no histórico oficial." : "Voucher excluído.", () => window.MarketplaceBackend.deleteVoucher(promo.backendId));
           return;
         }
         if (hasHistory) { Object.assign(promo,{deleted:true,active:false,deletedAt:new Date().toLocaleString("pt-BR"),deletedBy:state.role === "admin" ? "Administração" : "Parceiro"}); state.appliedVouchers = state.appliedVouchers.filter((code)=>code !== promo.code); }
@@ -11946,8 +11902,8 @@ global.TamoonMonthlyFinance={mount,summarize};
       const document=backendPartnerDocumentById(id);
       if (!document || state.role!=="admin") return;
       const partnerId=button.dataset.partnerId || document.partnerId;
-      openForm({eyebrow:"Homologação documental",title:document.name,description:`Arquivo: ${document.originalName}. ${document.name === "Contrato de parceria" ? "Marque como Validado somente depois de conferir as assinaturas no contrato anexado." : "Somente a Administração define este status."}`,submitLabel:"Salvar revisão",fields:[{name:"status",label:"Status",type:"select",value:document.status,options:["Pendente","Em análise","Validado","Rejeitado"],required:true},{name:"notes",label:"Parecer",type:"textarea",value:document.reviewNotes||"",full:true}],onSubmit:async(data)=>{
-        const result=await runBackendMutation("Revisão documental salva no staging.",()=>window.MarketplaceBackend.reviewPartnerDocument(document.id,data.status,data.notes));
+      openForm({eyebrow:"Análise documental",title:document.name,description:`Arquivo: ${document.originalName}. ${document.name === "Contrato de parceria" ? "Marque como Validado somente depois de conferir as assinaturas no contrato anexado." : "Somente a Administração define este status."}`,submitLabel:"Salvar revisão",fields:[{name:"status",label:"Status",type:"select",value:document.status,options:["Pendente","Em análise","Validado","Rejeitado"],required:true},{name:"notes",label:"Parecer",type:"textarea",value:document.reviewNotes||"",full:true}],onSubmit:async(data)=>{
+        const result=await runBackendMutation("Revisão documental salva.",()=>window.MarketplaceBackend.reviewPartnerDocument(document.id,data.status,data.notes));
         if (!result) return;
         const partner=state.adminPartners.find((item)=>String(item.backendPartnerId||item.id)===String(partnerId));
         if (partner) openPartnerDossier(partner.id);
@@ -12304,6 +12260,10 @@ global.TamoonMonthlyFinance={mount,summarize};
       slot.blocked=false;delete slot.blockTitle;delete slot.blockDetail;
       if(Number(slot.price||0)<=0){const baseSpace=state.partnerSpaces.find((item)=>item.name===normalizedSlotSpace(slot));slot.price=Number(baseSpace?.price||0);}
       saveState();render();showToast("Horário desbloqueado e disponibilizado na mesma grade do marketplace.");
+    } else if(action==='external-received'&&canManageBackendFinance()){
+      askConfirm({title:"Registrar pagamento direto",message:"Confirma que o estabelecimento já recebeu este valor por fora do aplicativo?",confirmLabel:"Registrar",onConfirm:()=>runBackendMutation("Recebimento registrado pelo parceiro.",async()=>{
+        await window.MarketplaceBackend.rpc("reservation_record_external",{p_id:id});return true;
+      })});
     } else if (action === "partner-reservation-details") {
       const item=state.partnerReservations.find((r)=>r.id===id);
       if(item){
@@ -12328,7 +12288,7 @@ global.TamoonMonthlyFinance={mount,summarize};
       exportCsv(`reservas-parceiro-${VERSION}.csv`,[["Reserva","Cliente","Data","Hora","Espaço","Valor","Responsável pelo pagamento","Situação do responsável","Status"],...state.partnerReservations.map((r)=>[r.id,r.client,r.date,r.time,r.space,r.value,hasSingleCardPaymentResponsible(r)?paymentResponsibleDisplayName(r):"Rateio Pix ou quitação por voucher",hasSingleCardPaymentResponsible(r)?paymentResponsibleStatusLabel(r):paymentResponsibilitySummary(r),r.status])]);
     } else if (action === "new-space" || action === "edit-space") {
       const item=action==="edit-space"?state.partnerSpaces.find((s)=>s.id===id):null;
-      openForm({eyebrow:"Espaços",title:item?"Editar espaço":"Cadastrar espaço",description:backendIsOnline()?"As alterações são gravadas no Supabase staging e respeitam as permissões do parceiro.":"",fields:[{name:"name",label:"Nome",value:item?.name||"",required:true},{name:"type",label:"Tipo",type:"select",value:item?.type||"Society",options:["Futsal","Society","Campo"]},{name:"floor",label:"Piso",value:item?.floor||"Grama sintética"},{name:"capacity",label:"Capacidade",type:"number",min:1,value:item?.capacity||14},{name:"price",label:"Preço-base",type:"currency",value:item?.price ?? 0,required:true},{name:"monthlyPrice",label:"Preço mensalista padrão",type:"currency",value:item?.monthlyPrice ?? 0,required:true},{name:"status",label:"Status",type:"select",value:item?.status||"Ativo",options:["Ativo","Inativo"]},{name:"lights",label:"Iluminação",type:"select",value:item?.lights||"Sim",options:["Sim","Não","A informar"]},{name:"covered",label:"Coberta",type:"select",value:item?.covered||"Não",options:["Sim","Não","A informar"]}],onSubmit:async(data)=>{
+      openForm({eyebrow:"Espaços",title:item?"Editar espaço":"Cadastrar espaço",description:backendIsOnline()?"As alterações são aplicadas à agenda deste estabelecimento.":"",fields:[{name:"name",label:"Nome",value:item?.name||"",required:true},{name:"type",label:"Tipo",type:"select",value:item?.type||"Society",options:["Futsal","Society","Campo"]},{name:"floor",label:"Piso",value:item?.floor||"Grama sintética"},{name:"capacity",label:"Capacidade",type:"number",min:1,value:item?.capacity||14},{name:"price",label:"Preço-base",type:"currency",value:item?.price ?? 0,required:true},{name:"monthlyPrice",label:"Preço mensalista padrão",type:"currency",value:item?.monthlyPrice ?? 0,required:true},{name:"status",label:"Status",type:"select",value:item?.status||"Ativo",options:["Ativo","Inativo"]},{name:"lights",label:"Iluminação",type:"select",value:item?.lights||"Sim",options:["Sim","Não","A informar"]},{name:"covered",label:"Coberta",type:"select",value:item?.covered||"Não",options:["Sim","Não","A informar"]}],onSubmit:async(data)=>{
         if (backendRuntime.enabled) { return Boolean(await saveBackendSpace(data,item)); }
         const normalized={...data,capacity:Number(data.capacity),price:Number(data.price),monthlyPrice:Number(data.monthlyPrice)};if(item)Object.assign(item,normalized);else state.partnerSpaces.push({id:nextId("E-",state.partnerSpaces),...normalized});syncCurrentPartnerToConnectedAreas();saveState();render();showToast(item?"Espaço atualizado e sincronizado.":"Espaço cadastrado e sincronizado.");
       }});
@@ -12350,7 +12310,7 @@ global.TamoonMonthlyFinance={mount,summarize};
         const initialRole=item?.roleKey||"attendant";
         const initialPermissions=item?.permissions||TEAM_ROLE_PERMISSION_PRESETS[initialRole]||TEAM_ROLE_PERMISSION_PRESETS.attendant;
         openForm({eyebrow:"Equipe oficial",title:item?"Editar função e acesso":"Adicionar conta à equipe",description:"A função define uma sugestão inicial. As permissões marcadas abaixo determinam o acesso efetivo; o Proprietário mantém acesso total obrigatório.",fields:[...identityFields,{name:"role",label:"Função",type:"select",value:initialRole,options:[{value:"owner",label:"Proprietário"},{value:"manager",label:"Gerente"},{value:"attendant",label:"Atendimento"},{value:"schedule",label:"Agenda"},{value:"finance",label:"Financeiro"}],required:true},{name:"permissions",label:"Permissões de acesso",type:"checkbox-group",full:true,help:initialRole==="owner"?"O Proprietário mantém obrigatoriamente todas as permissões.":"A função aplica uma sugestão inicial. Você pode personalizar as permissões antes de salvar.",options:TEAM_PERMISSION_DEFINITIONS.map((permission)=>({value:permission.key,label:permission.label,help:permission.help,checked:initialRole==="owner"||Boolean(initialPermissions?.[permission.key]),disabled:initialRole==="owner"}))},{name:"status",label:"Status",type:"select",value:item?.status||"Ativo",options:["Ativo","Inativo"],required:true}],onSubmit:async(data)=>{
-          await runBackendMutation(item?"Função e permissões atualizadas no staging.":"Pessoa adicionada à equipe oficial.",()=>window.MarketplaceBackend.upsertPartnerTeamMember({partnerId:state.partnerProfile.backendPartnerId,email:item?.email||String(data.email||"").trim(),role:data.role,permissions:teamPermissionsFromForm(data,data.role),active:data.status==="Ativo",pending:Boolean(item?.accessPending)}));
+          await runBackendMutation(item?"Função e permissões atualizadas.":"Pessoa adicionada à equipe oficial.",()=>window.MarketplaceBackend.upsertPartnerTeamMember({partnerId:state.partnerProfile.backendPartnerId,email:item?.email||String(data.email||"").trim(),role:data.role,permissions:teamPermissionsFromForm(data,data.role),active:data.status==="Ativo",pending:Boolean(item?.accessPending)}));
         }});
         configureTeamPermissionRolePresets(item?.roleKey||"");
       } else {
@@ -12513,7 +12473,7 @@ global.TamoonMonthlyFinance={mount,summarize};
       if (liability.count > 0) {
         openDetail({ eyebrow: "Encerramento bloqueado", title: "Existem vouchers pendentes", body: `<div class="cancellation-warning"><strong>${liability.count} voucher(es) · ${money(liability.value)}</strong><p>O parceiro deve manter a operação até o uso dos créditos ou ressarcir o Tâmo On. Após o ressarcimento, a administração poderá realocar os vouchers para outra quadra.</p></div>` });
       } else {
-        askConfirm({ title: "Solicitar encerramento", message: "Não há vouchers ativos. Registrar solicitação de encerramento do parceiro?", confirmLabel: "Solicitar", onConfirm: () => showToast("Solicitação de encerramento registrada no ambiente de homologação.") });
+        askConfirm({ title: "Solicitar encerramento", message: "Não há vouchers ativos. Registrar solicitação de encerramento do parceiro?", confirmLabel: "Solicitar", onConfirm: () => showToast("Solicitação de encerramento registrada.") });
       }
     } else if (action === "request-admin-partner-closure") {
       const partner = state.adminPartners.find((item) => String(item.id) === String(id));
@@ -12540,7 +12500,7 @@ global.TamoonMonthlyFinance={mount,summarize};
     if (backendIsOnline()) {
       const onlineConfigs={
         "edit-company-data":{title:"Dados da empresa",description:"CNPJ e situação administrativa são controlados pela Administração; os demais campos abaixo podem ser atualizados pelo parceiro.",fields:[{name:"tradeName",label:"Nome fantasia",value:p.tradeName,required:true},{name:"legalName",label:"Razão social",value:p.legalName,required:true},{name:"cnpj",label:"CNPJ",value:p.cnpj,readonly:true,help:"Alteração disponível somente mediante análise administrativa."}]},
-        "edit-responsible-data":{title:"Responsável e contatos",description:"Estes dados são gravados no cadastro oficial do parceiro no staging.",fields:[{name:"responsibleName",label:"Nome",value:p.responsibleName,required:true},{name:"email",label:"E-mail da conta",type:"email",value:p.email,required:true,readonly:p.onboardingVersion > 0},{name:"secondaryEmail",label:"E-mail secundário (opcional)",type:"email",value:p.secondaryEmail || ""},{name:"phone",label:"Telefone",value:p.phone,required:true}]},
+        "edit-responsible-data":{title:"Responsável e contatos",description:"Estes dados são gravados no cadastro oficial do parceiro.",fields:[{name:"responsibleName",label:"Nome",value:p.responsibleName,required:true},{name:"email",label:"E-mail da conta",type:"email",value:p.email,required:true,readonly:p.onboardingVersion > 0},{name:"secondaryEmail",label:"E-mail secundário (opcional)",type:"email",value:p.secondaryEmail || ""},{name:"phone",label:"Telefone",value:p.phone,required:true}]},
         "edit-address-data":{title:"Endereço do estabelecimento",description:"O endereço atualizado passa a ser a referência pública do espaço no marketplace.",fields:[{name:"street",label:"Rua / logradouro",value:p.street||"",required:true},{name:"streetNumber",label:"Número",value:p.streetNumber||"",required:true},{name:"neighborhood",label:"Bairro",value:p.neighborhood,required:true},{name:"city",label:"Cidade",value:p.city,required:true},{name:"state",label:"UF",value:p.state||"PR",required:true},{name:"zip",label:"CEP",value:p.zip,required:true}]}
       };
       const onlineConfig=onlineConfigs[action];
@@ -12654,7 +12614,7 @@ global.TamoonMonthlyFinance={mount,summarize};
       const partnerId = state.partnerProfile.backendPartnerId;
       const venueId = state.partnerProfile.backendVenueId;
       if (!partnerId || !venueId) { showToast("Cadastre primeiro o estabelecimento antes de enviar fotos."); return; }
-      await runBackendMutation(`${files.length} foto(s) enviada(s) ao Storage do staging.`, async () => {
+      await runBackendMutation(`${files.length} foto(s) enviada(s).`, async () => {
         let favoritePending = !state.partnerProfile.favoritePhotoId;
         for (const file of files) {
           const src = await resizePartnerPhoto(file);
@@ -12696,11 +12656,11 @@ global.TamoonMonthlyFinance={mount,summarize};
     }
     if (!['application/pdf','image/jpeg','image/png'].includes(file.type || '')) { showToast("Envie um arquivo PDF, JPEG ou PNG."); return; }
     if (!file.size || file.size > 15728640) { showToast("O documento deve ter no máximo 15 MB."); return; }
-    await runBackendMutation(`${documentType} enviado ao Storage privado do staging.`,()=>window.MarketplaceBackend.uploadPartnerDocument({partnerId,documentType,file}));
+    await runBackendMutation(`${documentType} enviado com acesso restrito.`,()=>window.MarketplaceBackend.uploadPartnerDocument({partnerId,documentType,file}));
   }
 
   function resetState() {
-    state=initialState();saveState();render();showToast("Dados fictícios restaurados.");
+    state=initialState();saveState();render();showToast("Dados locais limpos.");
   }
 
   function showNotificationAlertForCurrentRole(rows) {
@@ -12969,7 +12929,7 @@ global.TamoonMonthlyFinance={mount,summarize};
       email: application.email,
       phone: application.phone,
       taxRegime: "A informar",
-      activity: "A validar durante a homologação",
+      activity: "Aguardando análise cadastral",
       contract: "Não enviado",
       terms: "Pendente",
       privacy: "Pendente",
@@ -13033,7 +12993,7 @@ global.TamoonMonthlyFinance={mount,summarize};
   roleButtons.forEach((button)=>button.addEventListener("click",()=>setRole(button.dataset.role)));
   themeButton?.addEventListener("click", toggleMarketplaceTheme);
   document.getElementById("openReleaseNotes").addEventListener("click",()=>{infoDialog.showModal();focusDialog(infoDialog);});
-  document.getElementById("resetPreview").addEventListener("click",()=>askConfirm({title:"Restaurar fallback local",message:"Apagar os dados do fallback local e recuperar a massa fictícia inicial?",confirmLabel:"Restaurar",onConfirm:resetState}));
+  document.getElementById("resetPreview").addEventListener("click",()=>askConfirm({title:"Limpar dados locais",message:"Limpar os dados salvos neste navegador?",confirmLabel:"Restaurar",onConfirm:resetState}));
 
   dynamicForm.addEventListener("change",(event)=>{
     const field=event.target.closest("[data-field-name]");
@@ -13134,22 +13094,28 @@ global.TamoonMonthlyFinance={mount,summarize};
       const groupId = personal ? null : (group.backendId || group.id);
       const eventId = existingEvent?.backendId || existingEvent?.id || null;
       if (!slotId || (!personal && !groupId)) {
-        showToast("A agenda ou o grupo ainda não possui identificação oficial do staging.");
+        showToast("A agenda ou o grupo ainda não possui identificação no Marketplace.");
         return;
+      }
+      if(reviewedVenueMode?.id!==selectedReservation.venue.id){
+        showToast("Confira a forma de pagamento e confirme novamente.");reviewVenueReceipts(selectedReservation.venue);return;
       }
       const request = { slotId,groupId,eventId,createEvent:createsNewEvent,
         policyVersion:"marketplace-cancellation-7d-v1",policyAccepted:true };
       reservationReturnContext = null;
       reservationDialog.close();
-      const result = await runBackendMutation("", () => directMonthly
-        ? window.MarketplaceBackend.contractDirectMonthlyPrebooking(request)
-        : window.MarketplaceBackend.createReservationPrebooking(request));
+      const result = await runBackendMutation("", () => window.MarketplaceBackend.rpc('book_with_receipt_mode',{
+        p_slot:slotId,p_group:groupId,p_event:eventId,p_create_event:createsNewEvent,p_monthly:directMonthly,
+        p_policy:request.policyVersion,p_accepted:true,p_expected:reviewedVenueMode.mode
+      }));
       if (result) {
         state.activePage.user = "reservations";
         state.userReservationTab=directMonthly?"monthly":"single";
         saveState();
         render();
-        if (directMonthly) {
+        if(result.receipt_mode==='external'){
+          showToast("Reserva confirmada. Combine o pagamento diretamente com o estabelecimento.");
+        } else if (directMonthly) {
           showToast(`Mensalista ${result.public_code || "oficial"} pré-reservado. Defina o pagamento em Minhas reservas.`);
         } else {
           showToast(`Pré-reserva ${result.public_code || "oficial"} criada. Defina o pagamento em Minhas reservas dentro do prazo informado.`);

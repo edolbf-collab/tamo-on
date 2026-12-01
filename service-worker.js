@@ -1,5 +1,5 @@
 const SW_BUILD = 178;
-const CACHE = "tamo-on-1.0-build-178-r1";
+const CACHE = "tamo-on-1.0-build-178-r2";
 const BADGE_DB_NAME = "tamoon-pwa-state";
 const BADGE_DB_VERSION = 1;
 const BADGE_STORE_NAME = "app-state";
@@ -32,7 +32,7 @@ const ASSETS = [
   "/legal/codigo-de-conduta-v1.2.html",
   "/index.html",
   "/styles.css?v=release178",
-  "/app.js?v=release178",
+  "/app.js?v=178r2",
   "/community-safety.js?v=release178",
   "/pwa-bootstrap.js?v=release178",
   "/supabase-config.js?v=0.3.3",
