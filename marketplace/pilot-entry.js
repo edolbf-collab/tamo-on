@@ -20,7 +20,7 @@
       try {
         const cs=await community.auth.getSession(), ms=await window.MarketplaceBackend.client.auth.getSession();
         if(!cs.data?.session||!ms.data?.session)throw new Error('SESSION_REQUIRED');
-        status.textContent='Atualizando o grupo de teste…';
+        status.textContent='Atualizando as reservas do grupo…';
         const response=await window.TamoonPilotAccess.fetchWithTimeout(window.TAMOON_CONFIG.supabaseUrl+'/functions/v1/marketplace-group-pilot',{
           method:'POST',cache:'no-store',headers:{'Content-Type':'application/json',Authorization:`Bearer ${cs.data.session.access_token}`,
             'X-Marketplace-Authorization':`Bearer ${ms.data.session.access_token}`},body:JSON.stringify({action:'sync'})
@@ -160,7 +160,7 @@
     } catch (error) {
       fail(error.message === "LOGIN_REQUIRED" ? "Entre na Comunidade com sua conta autorizada para continuar."
         : error.message === "LEGAL_ACCEPTANCE_REQUIRED" ? "Volte à Comunidade e confirme os documentos de acesso antes de continuar."
-        : error.message === "PILOT_RESTRICTED" ? "O marketplace está em teste privado. Sua conta ainda não tem acesso." : undefined);
+        : error.message === "PILOT_RESTRICTED" ? "O acesso a quadras e reservas ainda não foi liberado para sua conta." : undefined);
     }
   }
   retry.addEventListener("click", () => location.reload());

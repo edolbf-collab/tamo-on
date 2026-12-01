@@ -7,7 +7,7 @@
   "display": "standalone",
   "background_color": "#07150f",
   "theme_color": "#0a1f17",
-  "description": "Marketplace Tâmo On em ambiente de homologação.",
+  "description": "Consulte quadras, reserve horários e acompanhe suas reservas no Tâmo On.",
   "icons": [
     { "src": "assets/preview-icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
   ]

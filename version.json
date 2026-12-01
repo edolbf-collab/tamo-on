@@ -5,7 +5,7 @@
   "database": 152,
   "edge": 117,
   "mandatory": false,
-  "notes": "Planos Gestão e Gestão com Recebimentos, com mudança na virada do mês.",
+  "notes": "Atualização dos textos de reservas, cadastro e pagamentos.",
   "label": "Tâmo On 1.0 Build 178",
-  "integration": "178-R1"
+  "integration": "178-R2"
 }

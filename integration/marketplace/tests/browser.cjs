@@ -51,13 +51,14 @@ for(const key of ['chats','events','groups','spaces','venues','partners','paymen
   if(scenario!=='anonymous') await page.addInitScript(({session})=>localStorage.setItem('sb-xvwgrpnioaqyijhzqxqh-auth-token',JSON.stringify(session)),{session:session(communityId)});
   await page.goto('http://127.0.0.1:8766/marketplace/');
   if(scenario==='anonymous')await page.getByText('Entre na Comunidade com sua conta autorizada').waitFor();
-  if(scenario==='denied')await page.getByText('Sua conta ainda não tem acesso.',{exact:false}).waitFor();
+  if(scenario==='denied')await page.getByText('O acesso a quadras e reservas ainda não foi liberado para sua conta.',{exact:true}).waitFor();
   if(allowed) {
     await page.waitForFunction(()=>!document.body.classList.contains('pilot-locked'),null,{timeout:15000});
     assert.equal(await page.evaluate(()=>localStorage.getItem('tamoon-marketplace-pilot-session')),null);
     assert.equal(await page.evaluate(()=>localStorage.getItem('sb-owybghlwcohfyapvsfdo-auth-token')),null);
     assert.equal(await page.evaluate(()=>navigator.serviceWorker.controller),null);
-    assert.ok(await page.getByText('Pagamentos simulados',{exact:false}).isVisible());
+    assert.equal(await page.locator('.sandbox-ribbon').count(),0);
+    assert.equal(await page.locator('#reservationDialog .eyebrow').textContent(),'Reserva');
     if(isOwner) {
     await page.getByRole('button',{name:'Abrir menu do Marketplace',exact:true}).click();
     await page.getByRole('button',{name:'Ajuda para quadras e reservas',exact:true}).click();
@@ -117,5 +118,29 @@ for(const key of ['chats','events','groups','spaces','venues','partners','paymen
   assert.deepEqual(errors,[]);
   console.log(`${scenario}: PASS`);await context.close();
  }
+ const pixPage=await browser.newPage();
+ await pixPage.setContent('<dialog data-view="asaas-payment" data-payment-identity="reservation"><div></div></dialog>');
+ await pixPage.addScriptTag({path:path.join(repo,'marketplace/asaas-pix.js')});
+ await pixPage.evaluate(()=>{
+   document.querySelector('dialog').showModal();
+   Object.defineProperty(navigator,'clipboard',{value:{writeText:async()=>{}}});
+ });
+ for(const environment of [undefined,'sandbox','production']){
+   await pixPage.evaluate(environment=>{
+     const dialog=document.querySelector('dialog'),now=Date.now();
+     window.MarketplaceInlinePix.mount({
+       dialog,body:dialog.querySelector('div'),identity:'reservation',isCurrent:()=>true,
+       refresh:async()=>{},reservation:{id:'RES-QA'},money:String,
+       result:{environment,mode:'asaas_pix',status:'pending',amount:10,encodedImage:'iVBOR123',
+         payload:'000201TEST',serverNow:new Date(now).toISOString(),dueAt:new Date(now+60000).toISOString()}
+     });
+   },environment);
+   const sandbox=environment!=='production';
+   assert.equal(await pixPage.getByText(/sem dinheiro real/).count(),sandbox?1:0);
+   await pixPage.getByRole('button',{name:'Copiar código Pix'}).click();
+   await pixPage.locator('[data-pix-copy-feedback]').getByText(sandbox?/apenas no Asaas Sandbox/:/aplicativo do seu banco/).waitFor();
+ }
+ await pixPage.close();
+ console.log('Pix: sandbox, legacy sandbox and production notices passed');
  } finally {await browser.close();server.close()}
 })().catch(e=>{console.error(e);process.exit(1)});

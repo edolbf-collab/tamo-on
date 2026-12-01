@@ -1,7 +1,7 @@
 (() => {
   "use strict";
 
-  const APP_RELEASE = Object.freeze({ channel: "beta", version: "1.0", build: 178, database: 152, edge: 117, integration: "178-R1" });
+  const APP_RELEASE = Object.freeze({ channel: "beta", version: "1.0", build: 178, database: 152, edge: 117, integration: "178-R2" });
   const APP_ASSET_TOKEN = "release178";
   const NOTIFICATION_VISIBLE_DAYS = 90;
   const ANNOUNCEMENT_VISIBLE_MONTHS = 12;
@@ -1341,14 +1341,14 @@
       try {
         const {data,error}=await this.repo.client.rpc("community_marketplace_pilot_overview");
         if(error)throw error;
-        const labels={standby_payment:"Aguardando pagamento simulado",published:"Pagamento simulado confirmado",cancelled:"Reserva cancelada"};
+        const labels={standby_payment:"Aguardando confirmação",published:"Reserva confirmada",cancelled:"Reserva cancelada"};
         const rows=(data.events||[]).map(e=>`<article class="card"><strong>${escapeHtml(e.code||"Reserva")}</strong><p>${escapeHtml(labels[e.state]||e.state)}</p><p>${escapeHtml(new Date(e.starts_at).toLocaleString("pt-BR"))} · ${Number(e.amount||0).toLocaleString("pt-BR",{style:"currency",currency:"BRL"})} (simulado)</p>${e.match_id?`<button class="btn btn-secondary" data-pilot-match="${escapeHtml(e.match_id)}">Abrir jogo</button>`:"<small>O jogo novo será publicado depois da confirmação do sandbox.</small>"}</article>`).join("");
-        this.modal(`Reservas de teste — ${data.name}`,`<p>Valores de sandbox, sem lançamento no caixa do grupo.</p>${rows||"<p>Nenhuma reserva sincronizada.</p>"}<a class="btn btn-primary" href="${marketplaceUrl("?page=reservations")}">Ver minhas reservas</a>`,(root,close)=>{
+        this.modal(`Reservas do grupo — ${data.name}`,`<p>Os valores das reservas são apresentados separadamente do caixa do grupo.</p>${rows||"<p>Nenhuma reserva sincronizada.</p>"}<a class="btn btn-primary" href="${marketplaceUrl("?page=reservations")}">Ver minhas reservas</a>`,(root,close)=>{
           root.querySelectorAll("[data-pilot-match]").forEach(button=>button.addEventListener("click",async()=>{
             close();this.state=await this.repo.init(data.group_id);this.render();this.openRsvp(button.dataset.pilotMatch);
           }));
         });
-      } catch {this.toast("Não foi possível consultar as reservas de teste. Abra o marketplace e sincronize novamente.");}
+      } catch {this.toast("Não foi possível consultar as reservas do grupo. Abra o marketplace e sincronize novamente.");}
     },
 
     async refreshMarketplacePilot() {
@@ -2059,7 +2059,7 @@
         </section>
         ${notice ? `<button class="home-notice" data-action="announcement-center" data-id="${notice.id}"><span>📣</span><div><strong>${escapeHtml(notice.title)}</strong><small>${escapeHtml(notice.body)}</small></div><b>›</b></button>` : ""}
         <div class="home-quick-grid">
-          <button class="quick-card ${this.state.marketplace_pilot ? "" : "quick-card-coming-soon"}" data-action="playing-spaces"><span class="quick-icon">⌖</span><span><strong>Onde jogar, quadras e reservas</strong><small>${this.state.marketplace_pilot ? "Teste privado" : "Em construção"}</small></span></button>
+          <button class="quick-card ${this.state.marketplace_pilot ? "" : "quick-card-coming-soon"}" data-action="playing-spaces"><span class="quick-icon">⌖</span><span><strong>Onde jogar, quadras e reservas</strong><small>${this.state.marketplace_pilot ? "Consultar quadras e horários" : "Acesso ainda indisponível"}</small></span></button>
           <button class="quick-card" data-route="teams"><span class="quick-icon">⇄</span><span><strong>Times</strong><small>Equilíbrio do elenco</small></span></button>
           <button class="quick-card" data-action="players"><span class="quick-icon">＋</span><span><strong>Convidados</strong><small>Incluir no evento</small></span></button>
           <button class="quick-card" data-action="invite"><span class="quick-icon">↗</span><span><strong>Convidar</strong><small>WhatsApp e código</small></span></button>
@@ -2414,7 +2414,7 @@
           rsvp: () => this.openRsvp(data.id || this.nextMatch()?.id),
           "home-game-response": () => this.setHomeGameResponse(data.id, data.value),
           "home-bbq-response": () => this.setHomeBbqResponse(data.id, data.value),
-          "playing-spaces": () => this.state.marketplace_pilot ? location.assign(marketplaceUrl("?page=discover")) : this.toast("Onde jogar está em construção. O acesso será liberado quando a Comunidade for conectada aos espaços parceiros."),
+          "playing-spaces": () => this.state.marketplace_pilot ? location.assign(marketplaceUrl("?page=discover")) : this.toast("O acesso a quadras e reservas ainda não foi liberado para sua conta."),
           "draw-teams": () => this.openTeamsForMatch(data.id),
           "configure-teams": () => this.drawTeams(data.id, Number($("#teamCountSelect")?.value || 2)),
           "clear-teams": () => this.undoTeamSeparation(data.id),
@@ -4023,7 +4023,7 @@ As confirmações, o sorteio da espera e a quantidade configurada de times serã
               const blob = new Blob([JSON.stringify({ release: APP_RELEASE, ...exported }, null, 2)], { type: "application/json" });
               const link = document.createElement("a");
               link.href = URL.createObjectURL(blob);
-              link.download = `tamo-on-beta-operacao-${new Date().toISOString().slice(0,10)}.json`;
+              link.download = `tamo-on-operacao-${new Date().toISOString().slice(0,10)}.json`;
               link.click();
               URL.revokeObjectURL(link.href);
               button.disabled = false;
