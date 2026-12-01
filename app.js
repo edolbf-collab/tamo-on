@@ -1342,7 +1342,13 @@
         const {data,error}=await this.repo.client.rpc("community_marketplace_pilot_overview");
         if(error)throw error;
         const labels={standby_payment:"Aguardando confirmação",published:"Reserva confirmada",cancelled:"Reserva cancelada"};
-        const rows=(data.events||[]).map(e=>`<article class="card"><strong>${escapeHtml(e.code||"Reserva")}</strong><p>${escapeHtml(labels[e.state]||e.state)}</p><p>${escapeHtml(new Date(e.starts_at).toLocaleString("pt-BR"))} · ${Number(e.amount||0).toLocaleString("pt-BR",{style:"currency",currency:"BRL"})} (simulado)</p>${e.match_id?`<button class="btn btn-secondary" data-pilot-match="${escapeHtml(e.match_id)}">Abrir jogo</button>`:"<small>O jogo novo será publicado depois da confirmação do sandbox.</small>"}</article>`).join("");
+        const rows=(data.events||[]).map(e=>{
+          const amount=Number(e.amount||0).toLocaleString("pt-BR",{style:"currency",currency:"BRL"});
+          const game=e.match_id
+            ? `<button class="btn btn-secondary" data-pilot-match="${escapeHtml(e.match_id)}">Abrir jogo</button>`
+            : e.state==="standby_payment" ? "<small>O jogo será publicado após a confirmação da reserva.</small>" : "";
+          return `<article class="card"><strong>${escapeHtml(e.code||"Reserva")}</strong><p>${escapeHtml(labels[e.state]||e.state)}</p><p>${escapeHtml(new Date(e.starts_at).toLocaleString("pt-BR"))} · Valor da reserva: ${amount}</p>${game}</article>`;
+        }).join("");
         this.modal(`Reservas do grupo — ${data.name}`,`<p>Os valores das reservas são apresentados separadamente do caixa do grupo.</p>${rows||"<p>Nenhuma reserva sincronizada.</p>"}<a class="btn btn-primary" href="${marketplaceUrl("?page=reservations")}">Ver minhas reservas</a>`,(root,close)=>{
           root.querySelectorAll("[data-pilot-match]").forEach(button=>button.addEventListener("click",async()=>{
             close();this.state=await this.repo.init(data.group_id);this.render();this.openRsvp(button.dataset.pilotMatch);
