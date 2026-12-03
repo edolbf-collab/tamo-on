@@ -27,6 +27,7 @@ function fixture({origin, baseURL, provider='android', authenticated=true, telem
     groups:[{id:'group-test',name:'Grupo teste'}],
     matches:[{id:'match-test',group_id:'group-test',title:'Partida',starts_at:fresh,location:'Quadra'}],
     players:[{id:'player-test',group_id:'group-test',user_id:recipient,name:'Membro'}],
+    attendance_notification_events:[{id:"event-test",match_id:"match-test",player_id:"player-test",sequence_number:1,action:"attendance-confirmed"}],
     match_attendance:[{id:'attendance-test',group_id:'group-test',match_id:'match-test',player_id:'player-test',status:'confirmed'}],
     charges:[{id:'charge-test',group_id:'group-test',player_id:'player-test',description:'Cota',amount:10}],
     user_notifications:[
@@ -49,6 +50,12 @@ function fixture({origin, baseURL, provider='android', authenticated=true, telem
         eq(key,value){values=values.filter(v=>v[key]===value);return this;},
         is(key,value){values=values.filter(v=>v[key]===value);return this;},
         gte(key,value){values=values.filter(v=>v[key]>=value);return this;},
+        order(key,{ascending}){values=[...values].sort((a,b)=>(a[key]-b[key])*(ascending?1:-1));return this;},
+        upsert(items,{onConflict,ignoreDuplicates}){
+          assert.equal(onConflict,'attendance_event_id,user_id');
+          assert.equal(ignoreDuplicates,true);
+          return this.insert(items.filter(item=>!rows[name].some(row=>row.attendance_event_id===item.attendance_event_id&&row.user_id===item.user_id)));
+        },
         limit(n){values=values.slice(0,n);return this;},
         insert(items){values=items.map(v=>({...v,read_at:null,created_at:fresh}));rows[name].push(...values);return this;},
         update(value){updates.push({table:name,...value}); values=[]; return this;},
