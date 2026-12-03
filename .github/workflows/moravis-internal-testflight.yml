@@ -22,14 +22,14 @@ jobs:
           umask 077
           [[ "$ARCHIVE_URL" == https://*.oaiusercontent.com/* ]]
           curl -q --silent --show-error --fail --proto '=https' --max-time 90 "$ARCHIVE_URL" -o moravis-download.zip
-          echo 'cd8fbcdf065f3a80e7514bf6e297a935e95f88aa03bdc165ca6b364de7bc27e1  moravis-download.zip' | shasum -a 256 -c -
+          echo 'bd70c2a6c97adfbf82a68b2ed6f3c4f6e65570fd0cd6e9463592238cb0574e14  moravis-download.zip' | shasum -a 256 -c -
           unzip -qp moravis-download.zip Moravis-xcarchive.zip > moravis-archive.zip
           ditto -x -k moravis-archive.zip .
           app=Moravis.xcarchive/Products/Applications/Moravis.app
           plist="$app/Info.plist"
           test "$(plutil -extract CFBundleIdentifier raw "$plist")" = br.com.tamoon.moravis
           test "$(plutil -extract CFBundleShortVersionString raw "$plist")" = 0.1.0
-          test "$(plutil -extract CFBundleVersion raw "$plist")" = 9
+          test "$(plutil -extract CFBundleVersion raw "$plist")" = 10
           test -f "$app/Assets.car"
           # A assinatura ad hoc identifica o archive para a exportação gerenciada pelo Xcode.
           plutil -create xml1 apns-entitlements.plist
