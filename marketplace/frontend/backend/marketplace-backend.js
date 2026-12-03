@@ -131,7 +131,7 @@
     window.TamoonMarketplacePilot?.leave();
   }
 
-  const readonlyRpcNames = new Set(["reservation_receipt_mode","establishment_plans_read","establishment_finance_read","marketplace_metrics","marketplace_financial_period","marketplace_financial_receipts","reservation_payment_audit","partner_readonly_status","partner_readonly_bootstrap","monthly_link_request_messages","occurrence_transfer_available_slots","occurrence_transfer_conversation","community_marketplace_notifications","admin_search_reservations","reservation_cancellation_preview"]);
+  const readonlyRpcNames = new Set(["monthly_overdue_directory","weekly_preference_directory","reservation_receipt_mode","establishment_plans_read","establishment_finance_read","marketplace_metrics","marketplace_financial_period","marketplace_financial_receipts","reservation_payment_audit","partner_readonly_status","partner_readonly_bootstrap","monthly_link_request_messages","occurrence_transfer_available_slots","occurrence_transfer_conversation","community_marketplace_notifications","admin_search_reservations","reservation_cancellation_preview"]);
 
   async function assertWritable() {
     const c=requireClient();
@@ -292,7 +292,7 @@
       () => c.from("monthly_customer_links").select("id,partner_id,venue_id,venue_space_id,group_id,customer_profile_id,weekday,start_time,end_time,monthly_price,initial_guarantee_percent,start_month,end_month,origin,status,accepted_at,require_renewal_confirmation,suspension_reason").order("start_month", { ascending:false }),
       () => c.rpc("monthly_customer_link_directory"),
       () => c.rpc("monthly_reservation_split_directory"),
-      () => c.from("monthly_cycles").select("id,monthly_link_id,service_month,status,reservation_id,payment_available_at,first_occurrence_at,initial_due_at,balance_due_at,monthly_total,initial_required,balance_required,initial_paid,balance_paid,collection_mode,guarantee_required,guarantee_paid,total_paid,guarantee_reached_at,occurrence_count,renewal_confirmed_at").order("service_month", { ascending:false }),
+      () => c.from("monthly_cycles").select("id,monthly_link_id,service_month,status,reservation_id,payment_available_at,first_occurrence_at,initial_due_at,balance_due_at,monthly_total,initial_required,balance_required,initial_paid,balance_paid,partner_managed_due,collection_mode,guarantee_required,guarantee_paid,total_paid,guarantee_reached_at,occurrence_count,renewal_confirmed_at").order("service_month", { ascending:false }),
       () => c.from("monthly_pre_reservation_slots").select("id,monthly_cycle_id,schedule_slot_id,status").order("id", { ascending:false }),
       () => c.from("monthly_payment_stages").select("id,monthly_cycle_id,reservation_id,stage,status,available_from,due_at,amount_required,amount_paid").order("due_at", { ascending:true }),
       () => c.from("monthly_cycle_events").select("monthly_cycle_id,reservation_occurrence_id,marketplace_event_id,financial_status"),
