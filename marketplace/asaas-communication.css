@@ -9,3 +9,8 @@
 .asaas-refund-error{color:#ffd0cb;border-left:3px solid #fa8072;}
 @keyframes asaas-communication-spin{to{transform:rotate(360deg)}}
 @media(prefers-reduced-motion:reduce){.asaas-communication-spinner{animation:none;}}
+
+asaas-provider { display: block; margin-block: 1rem; }
+asaas-provider img { display: block; width: 160px; max-width: 100%; height: auto; padding: 6px; box-sizing: content-box; background: white; border-radius: 6px; }
+asaas-provider p { margin: .4rem 0; }
+asaas-provider a { color: inherit; text-decoration: underline; }
