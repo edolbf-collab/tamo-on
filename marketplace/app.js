@@ -1432,6 +1432,7 @@
         monthlyBalanceDueAt:rawMonthlyCycle?.balance_due_at||"",
         monthlyCycleId:reservation.monthly_cycle_id || rawMonthlyCycle?.id || "",
         monthlyCollectionMode:rawMonthlyCycle?.collection_mode||"legacy_staged",
+        partnerManagedDue:rawMonthlyCycle?.partner_managed_due===true,
         monthlyGuaranteeRequired:Number(rawMonthlyCycle?.guarantee_required??rawMonthlyCycle?.initial_required??0),
         monthlyGuaranteePaid:Number(rawMonthlyCycle?.guarantee_paid??rawMonthlyCycle?.initial_paid??0),
         monthlyTotalPaid:Number(rawMonthlyCycle?.total_paid??actuallyPaid),
@@ -1810,6 +1811,8 @@
     state.role = bootstrap?.is_admin ? "admin" : bootstrap?.partner_memberships?.length ? "partner" : "user";
   }
 
+  const monthlyDuePolicyText="O aceite garante os horários do mês. O valor integral vence no quinto dia útil. Se houver saldo em aberto, o parceiro decide se mantém ou libera os horários futuros.";
+
   function monthlyPaymentPresentation(reservation = {}, suppliedCycle = null) {
     const cycle=suppliedCycle||(state.monthlyCycles||[]).find(item=>item.id===reservation.monthlyCycleId)||{};
     const f=reservation.financialSummary||{};
@@ -1823,9 +1826,10 @@
     const full=!closed&&(total>0||status==="fully_paid")&&Math.round(paid*100)>=Math.round(total*100)&&Math.round(balance*100)===0;
     if(status==='external')return {closed:false,full:false,minimumReached:false,total,paid:0,minimum:0,balance:0,label:'Pagamento direto ao estabelecimento',finalDue:null,dueAt:''};
     const minimumReached=minimum>0&&Math.round(paid*100)>=Math.round(minimum*100);
+    const partnerManaged=cycle.partnerManagedDue??cycle.partner_managed_due??reservation.partnerManagedDue??false;
     const label=closed?(status==="cancelled"?"Ciclo cancelado · sem saldo a pagar":"Ciclo encerrado · sem saldo a pagar")
-      :full?"Mensal garantido · integralmente quitado":minimumReached?"Mínimo atingido · saldo pendente":"Mínimo inicial pendente";
-    return {closed,full,minimumReached,total,paid,minimum,balance,label,
+      :full?"Mensal garantido · integralmente quitado":partnerManaged?"Horários garantidos · mensalidade em aberto":minimumReached?"Mínimo atingido · saldo pendente":"Mínimo inicial pendente";
+    return {closed,full,minimumReached,total,paid,minimum,balance,label,partnerManaged,
       finalDue:f.final_due_value??reservation.finalDueValue??null,
       dueAt:cycle.balanceDueAt||cycle.balance_due_at||reservation.monthlyBalanceDueAt||""};
   }
@@ -1834,6 +1838,7 @@
     const view=monthlyPaymentPresentation(reservation);
     const body=view.closed?"O ciclo foi encerrado. Não há saldo restante a cobrar; os pagamentos válidos permanecem no histórico."
       :view.full?"O valor integral foi pago. As datas ativas do mensal estão confirmadas para o grupo."
+      :view.partnerManaged?monthlyDuePolicyText
       :view.minimumReached?`O mínimo de ${money(view.minimum)} foi atingido para liberar os primeiros eventos cobertos. O saldo de ${money(view.balance)} permanece nas cotas não pagas até o vencimento.`
       :`Os pagamentos são somados. O mínimo de ${money(view.minimum)} libera os primeiros eventos cobertos; a quitação integral confirma o mensal completo.`;
     return `<div class="callout ${view.full?"monthly-guarantee-ok":""}"><strong>${esc(view.label)}</strong><p>${body}</p></div>`;
@@ -1897,11 +1902,11 @@
       const link=state.monthlyCustomerLinks.find((item)=>item.id===cycle.monthly_link_id);
       return {id:cycle.id,monthlyLinkId:cycle.monthly_link_id,groupId:link?.groupId||"",customerProfileId:link?.customerProfileId||"",groupName:link?.groupName||"Reserva pessoal",
         venueName:link?.venueName||"Estabelecimento",spaceName:link?.spaceName||"Espaço",serviceMonth:cycle.service_month,
-        status:cycle.status,statusLabel:monthlyCycleStatusLabel(cycle.status),reservationId:cycle.reservation_id||"",
+        status:cycle.status,statusLabel:cycle.partner_managed_due&&cycle.status==="awaiting_full"?"Horários garantidos · mensalidade em aberto":monthlyCycleStatusLabel(cycle.status),reservationId:cycle.reservation_id||"",
         paymentAvailableAt:cycle.payment_available_at,firstOccurrenceAt:cycle.first_occurrence_at,initialDueAt:cycle.initial_due_at,
         balanceDueAt:cycle.balance_due_at,monthlyTotal:Number(cycle.monthly_total||0),initialRequired:Number(cycle.initial_required||0),
         balanceRequired:Number(cycle.balance_required||0),initialPaid:Number(cycle.initial_paid||0),balancePaid:Number(cycle.balance_paid||0),
-        collectionMode:cycle.collection_mode||"legacy_staged",guaranteeRequired:Number(cycle.guarantee_required??cycle.initial_required??0),
+        partnerManagedDue:cycle.partner_managed_due===true,collectionMode:cycle.collection_mode||"legacy_staged",guaranteeRequired:Number(cycle.guarantee_required??cycle.initial_required??0),
         guaranteePaid:Number(cycle.guarantee_paid??cycle.initial_paid??0),totalPaid:Number(cycle.total_paid??(Number(cycle.initial_paid||0)+Number(cycle.balance_paid||0))),
         guaranteeReachedAt:cycle.guarantee_reached_at||"",
         occurrenceCount:Number(cycle.occurrence_count||0),renewalConfirmedAt:cycle.renewal_confirmed_at||"",
@@ -4669,6 +4674,8 @@
   function notificationVisibleForRole(notification,role=state.role) {
     // Payment assignments concern the account as a payer, even when that
     // same account also owns/manages the establishment or is an administrator.
+    if(notification?.type==="monthly_partner_decision")return role==="partner";
+    if(notification?.type==="weekly_preference_reminder")return role==="user";
     if(notification?.type==='admin_refund_requested')return role==='admin';
     const personalPaymentTypes=["pix_share_pending","monthly_pix_share_pending",
       "card_payment_assigned","monthly_card_payment_assigned"];
@@ -5511,7 +5518,7 @@
         : `<div class="callout"><strong>Notificação na Comunidade</strong><p>Cada participante recebe individualmente sua cota na área do grupo. O conteúdo de outros membros permanece protegido.</p></div>`
       : "";
     const overview=singleMonthly
-      ? `<div class="pix-collection-overview monthly-collection-overview"><div><span>Valor mensal</span><strong>${money(collection.amount)}</strong></div><div><span>Valor pago</span><strong>${money(paidAmount)}</strong></div><div><span>Mínimo para os primeiros eventos</span><strong>${money(guaranteeRequired)}</strong></div><div><span>Situação</span><strong>${esc(monthlyView.label)}</strong></div></div>`
+      ? `<div class="pix-collection-overview monthly-collection-overview"><div><span>Valor mensal</span><strong>${money(collection.amount)}</strong></div><div><span>Valor pago</span><strong>${money(paidAmount)}</strong></div>${monthlyView.partnerManaged?"":`<div><span>Mínimo para os primeiros eventos</span><strong>${money(guaranteeRequired)}</strong></div>`}<div><span>Situação</span><strong>${esc(monthlyView.label)}</strong></div></div>`
       : `<div class="pix-collection-overview"><div><span>Valor total</span><strong>${money(collection.amount)}</strong></div><div><span>Pagamentos concluídos</span><strong>${paid} de ${collection.memberCount}</strong></div></div>`;
     if(canViewCompletePixSplit(reservation)){
       const canSettle=state.role==="partner"&&canManageBackendFinance()&&singleMonthly&&!collectionClosed&&!monthlyView.full;
@@ -5694,7 +5701,7 @@
       pixSplitMemberCount: Number(reservation.pixSplitMemberCount || 0),
       monthlyCycleId:reservation.monthlyCycleId||"",
       monthlyCollectionMode:reservation.monthlyCollectionMode||"legacy_staged",
-      monthlyGuaranteeRequired:Number(reservation.monthlyGuaranteeRequired||0),
+      partnerManagedDue:reservation.partnerManagedDue,monthlyGuaranteeRequired:Number(reservation.monthlyGuaranteeRequired||0),
       monthlyGuaranteePaid:Number(reservation.monthlyGuaranteePaid||0),
       monthlyTotalPaid:Number(reservation.monthlyTotalPaid||0),
       monthlyGuaranteeReached:Boolean(reservation.monthlyGuaranteeReached),
@@ -6088,8 +6095,8 @@
       <div class="detail-line"><span>Valor mensal contratado</span><strong>${money(view.total)}</strong></div>
       <div class="detail-line"><span>Valor pago</span><strong>${money(view.paid)}</strong></div>
       ${view.closed&&view.finalDue!==null?`<div class="detail-line"><span>Valor final devido</span><strong>${money(view.finalDue)}</strong></div>`:""}
-      <div class="detail-line"><span>Mínimo para os primeiros eventos</span><strong>${money(view.minimum)} · ${view.minimumReached?"atingido":"não atingido"}</strong></div>
-      ${!view.closed&&!view.full?`<div class="detail-line"><span>Prazo do mínimo</span><strong>${esc(backendDateTimeLabel(cycle?.initialDueAt||view.dueAt))}</strong></div>`:""}
+      ${view.partnerManaged?"":`<div class="detail-line"><span>Mínimo para os primeiros eventos</span><strong>${money(view.minimum)} · ${view.minimumReached?"atingido":"não atingido"}</strong></div>`}
+      ${!view.partnerManaged&&!view.closed&&!view.full?`<div class="detail-line"><span>Prazo do mínimo</span><strong>${esc(backendDateTimeLabel(cycle?.initialDueAt||view.dueAt))}</strong></div>`:""}
       <div class="detail-line"><span>Saldo a pagar</span><strong>${money(view.balance)}${view.closed?" · obrigação restante encerrada":view.balance>0?` · até ${esc(backendDateTimeLabel(view.dueAt))}`:""}</strong></div>
       ${stageDetail}<div class="detail-line"><span>Modelo de cobrança</span><strong>${cycle?.collectionMode==="single_monthly_pool"?"Uma única cota por pagador no mês":"Cobrança por etapas"}</strong></div>`;
   }
@@ -6283,7 +6290,7 @@
     const vouchers=reservationPaymentVouchers(reservation);
     const cycle=(state.monthlyCycles||[]).find((item)=>item.id===reservation.monthlyCycleId);
     const deadline=reservation.monthly
-      ? `O mínimo para liberar os primeiros horários é ${money(cycle?.guaranteeRequired??cycle?.initialRequired??0)}; o saldo vence em ${backendDateTimeLabel(cycle?.balanceDueAt)}.`
+      ? cycle?.partnerManagedDue ? monthlyDuePolicyText : `O mínimo para liberar os primeiros horários é ${money(cycle?.guaranteeRequired??cycle?.initialRequired??0)}; o saldo vence em ${backendDateTimeLabel(cycle?.balanceDueAt)}.`
       : `Conclua o pagamento até ${backendDateTimeLabel(reservation.paymentExpiresAt)}.`;
     const memberAmountFields=members.map((member,index)=>({member,name:`pix_amount_${index}`,row:`pix_amount_row_${index}`}));
     const selectedVoucherAmount=()=>{
@@ -6335,6 +6342,10 @@
       if(!summary||!reservation.monthly)return;
       const monthlyTotal=Number(cycle?.monthlyTotal||reservation.value||0);
       const guarantee=Number(cycle?.guaranteeRequired??cycle?.initialRequired??0);
+      if(cycle?.partnerManagedDue){
+        summary.innerHTML=`<div><span>Mensalidade</span><strong>${money(monthlyTotal)}</strong></div><p>Cada pagador recebe uma cota. Quitação até ${esc(backendDateTimeLabel(cycle.balanceDueAt))}.</p>`;
+        return;
+      }
       summary.innerHTML=`<div><span>Arrecadação única do mês</span><strong>${money(monthlyTotal)}</strong></div><div><span>Mínimo para os primeiros eventos</span><strong>${money(guarantee)}</strong></div><p>Cada pagador recebe uma única cota do mês. Quando os pagamentos acumulados atingirem ${money(guarantee)}, os primeiros eventos cobertos são liberados; as cotas restantes continuam abertas até ${esc(backendDateTimeLabel(cycle?.balanceDueAt))}. Cotas recebidas em dinheiro ou cartão no estabelecimento podem ser baixadas pelo parceiro.</p>`;
     };
     const configuredAction=()=>{
@@ -6401,7 +6412,7 @@
         {name:"pixMembers",label:"Pagadores do mês",type:"checkbox-group",full:true,help:"Selecione ao menos dois pagadores. Uma pessoa que arrecada por vários membros pode receber uma cota maior. Cada pagador será cobrado apenas uma vez.",options:members.map((member)=>({value:`payment_share_${member.backendProfileId||member.id}`,label:member.name,help:member.role,checked:true}))},
         {name:"pixSplitAmounts",type:"custom",full:true,html:`<div class="dynamic-pix-split-members">${memberAmountFields.map(({member,name,row})=>`<label class="pix-split-member-row" data-payment-split-row="${esc(row)}"><span><strong>${esc(member.name)}</strong><small>${esc(member.role)}</small></span><span class="pix-split-value"><span>R$</span><input type="number" min="0.01" step="0.01" inputmode="decimal" name="${esc(name)}" data-payment-split-amount value="0.00"></span></label>`).join("")}</div>`},
         {name:"pixSplitSummary",type:"custom",full:true,html:'<div class="pix-split-summary dynamic-pix-split-summary" data-payment-split-summary></div>'},
-        {name:"financialPolicy",label:"Termos financeiros",type:"checkbox-group",required:true,full:true,options:[{value:"financial_policy_accepted",label:"Aceito os prazos e as regras desta reserva",help:(reservation.monthly?"O rateio cobre o mês inteiro em uma única rodada. O mínimo acumulado libera os primeiros horários cobertos e o saldo permanece nas cotas não pagas até o quinto dia útil.":"O pagamento mantém o prazo atual da pré-reserva. O cancelamento segue as condições aceitas na criação da reserva.")+" "+splitCancellationPolicyText(reservation),checked:false}]}
+        {name:"financialPolicy",label:"Termos financeiros",type:"checkbox-group",required:true,full:true,options:[{value:"financial_policy_accepted",label:"Aceito os prazos e as regras desta reserva",help:(cycle?.partnerManagedDue?monthlyDuePolicyText:reservation.monthly?"O rateio cobre o mês inteiro em uma única rodada. O mínimo acumulado libera os primeiros horários cobertos e o saldo permanece nas cotas não pagas até o quinto dia útil.":"O pagamento mantém o prazo atual da pré-reserva. O cancelamento segue as condições aceitas na criação da reserva.")+" "+splitCancellationPolicyText(reservation),checked:false}]}
       ],
       onChange:updatePaymentConfigurationFields,
       onSubmit:async(data,{intent="later"}={})=>{
@@ -6502,7 +6513,7 @@
 
   function monthlyPendingConditions(cycle,dates) {
     const minimum=Number(cycle.guaranteeRequired??cycle.initialRequired??0);
-    return `<details class="monthly-period-conditions"><summary>Demais datas e condições do mês</summary><div class="monthly-period-dates">${dates.length>1?dates.slice(1).map(date=>`<span>${esc(date)}</span>`).join(""):dates.length?"<span>Não há outras datas neste mês.</span>":"<span>Datas ainda não disponíveis.</span>"}</div><div class="detail-list">${cycle.initialDueAt?`<div class="detail-line"><span>Mínimo para os primeiros jogos</span><strong>${money(minimum)} · até ${esc(backendDateTimeLabel(cycle.initialDueAt))}</strong></div>`:""}<div class="detail-line"><span>Prazo para quitar o mês</span><strong>${esc(backendDateTimeLabel(cycle.balanceDueAt))}</strong></div></div><p>O mínimo faz parte da mensalidade. Os valores e prazos serão apresentados novamente antes do aceite da pré-reserva.</p></details>`;
+    return `<details class="monthly-period-conditions"><summary>Demais datas e condições do mês</summary><div class="monthly-period-dates">${dates.length>1?dates.slice(1).map(date=>`<span>${esc(date)}</span>`).join(""):dates.length?"<span>Não há outras datas neste mês.</span>":"<span>Datas ainda não disponíveis.</span>"}</div><div class="detail-list">${cycle.initialDueAt?`<div class="detail-line"><span>Mínimo para os primeiros jogos</span><strong>${money(minimum)} · até ${esc(backendDateTimeLabel(cycle.initialDueAt))}</strong></div>`:""}<div class="detail-line"><span>Prazo para quitar o mês</span><strong>${esc(backendDateTimeLabel(cycle.balanceDueAt))}</strong></div></div><p>${cycle.partnerManagedDue?monthlyDuePolicyText:"O mínimo faz parte da mensalidade. Os valores e prazos serão apresentados novamente antes do aceite da pré-reserva."}</p></details>`;
   }
 
   function monthlyPendingCard(cycle,allRequests) {
@@ -6661,7 +6672,7 @@
     const content=tab==="monthly"
       ? `${backendIsOnline()?`<div class="backend-domain-note"><span class="backend-domain-dot" aria-hidden="true"></span><strong>Seus horários mensalistas</strong><small>Acompanhe os horários que você administra e as reservas de cada mês. Suas cotas individuais ficam em Minhas cotas.</small></div>`:""}${backendIsOnline()?`<div class="toolbar"><button class="button secondary" data-action="user-initial-agenda">Vincular horário importado</button></div>`:""}${monthlyCustomerUserPanel()||(reservations.length?"":emptyState("↻","Você não possui vínculos mensalistas sob sua gestão."))}<div class="section-heading"><div><h2>Pré-reservas e pagamentos</h2><p>Depois de criar a pré-reserva, defina o pagamento e acompanhe a arrecadação aqui.</p></div></div>${userReservationList(reservations,"userReservationFilter","Nenhuma reserva mensalista encontrada neste filtro.")}`
       : `${backendIsOnline()?`<div class="backend-domain-note"><span class="backend-domain-dot" aria-hidden="true"></span><strong>Reservas avulsas sob sua responsabilidade</strong><small>Esta lista considera a autoria da reserva e as permissões atuais de administrador ou organizador do grupo.</small></div>`:""}${transferUnreadTotal?`<div class="message-alert-banner" role="status"><span class="message-alert-icon">●</span><div><strong>${esc(transferUnreadTotal)} atualização${transferUnreadTotal===1?" de remarcação":"ões de remarcação"}</strong><small>As reservas destacadas possuem pedido, proposta ou devolutiva ainda não visualizada.</small></div></div>`:""}${userReservationList(reservations,"userReservationFilter")}`;
-    return `<section class="customer-reservation-page">${pageHeader("Área do usuário", "Minhas reservas", "Administre reservas avulsas e mensalistas sem misturar as cotas atribuídas à sua conta.")}${tabs}${content}</section>`;
+    return `<section class="customer-reservation-page">${pageHeader("Área do usuário", "Minhas reservas", "Administre reservas avulsas e mensalistas sem misturar as cotas atribuídas à sua conta.")}${tabs}${backendIsOnline() && tab==="single"?'<button class="button secondary" data-action="weekly-list">Meus horários com preferência</button>':""}${content}</section>`;
   }
 
   function userShares() {
@@ -6784,6 +6795,7 @@
     const dateStrip = partnerAgendaDateStrip(venue, selectedDate);
     return `${pageHeader("Portal do parceiro", "Agenda", "Uma única grade controla publicação, reservas e bloqueios do marketplace.", `<button class="button primary" data-action="new-availability">Criar agenda</button>${backendMode ? "" : `<button class="button ghost" data-action="new-partner-reservation">Reserva manual</button>`}`)}
 
+      ${backendMode && hasPartnerPermission("manage_schedule") ? '<button class="button secondary" data-action="weekly-list">Preferências semanais</button>' : ""}
       ${partnerInitialImportCard(venue)}
       <section class="agenda-batch-guide"><strong>Grade única</strong><span>Todas as ações abaixo alteram imediatamente a mesma agenda consultada pelo usuário no marketplace.</span></section>
       <section class="card"><div class="section-heading agenda-published-heading"><div><h2>Agenda publicada e operacional</h2><p>Escolha o mês, o ano e o dia para consultar os horários publicados.</p></div><div class="agenda-bulk-actions"><label class="agenda-select-all"><input type="checkbox" data-action="toggle-all-availability" ${allSelectableSelected ? "checked" : ""} ${!selectableEntries.length ? "disabled" : ""}><span>Selecionar horários livres deste dia</span></label><button type="button" class="button danger small" data-action="delete-selected-availability" ${selectedCount ? "" : "disabled"}>Excluir selecionados${selectedCount ? ` (${selectedCount})` : ""}</button></div></div>
@@ -6812,10 +6824,12 @@
   function partnerReservationActions(item, reservation) {
     const splitAction=reservation?.pixSplit?`<button class="button secondary small" data-action="pix-split-details" data-id="${esc(reservation.id)}">Ver rateio e baixas</button>`:"";
     const transferUnread=reservation?occurrenceTransferUnreadForReservation(reservation):0;
-    const base = `${chatButtonForPartner(item)}<button class="button ghost small ${transferUnread?"has-unread":""}" data-action="partner-reservation-details" data-id="${esc(item.id)}">${transferUnread?"Ver atualização":"Detalhes"}${messageBadge(transferUnread)}</button>${splitAction}`;
+    const preference = reservation?.backendOfficial && !reservation.monthly && ["confirmed","completed"].includes(reservation.statusKey) && hasPartnerPermission("manage_schedule")
+      ? `<button class="button secondary small" data-action="weekly-start" data-id="${esc(reservation.backendId)}">Dar preferência semanal</button>` : "";
+    const base = `${preference}${chatButtonForPartner(item)}<button class="button ghost small ${transferUnread?"has-unread":""}" data-action="partner-reservation-details" data-id="${esc(item.id)}">${transferUnread?"Ver atualização":"Detalhes"}${messageBadge(transferUnread)}</button>${splitAction}`;
     if (reservation?.backendOfficial) {
       if(reservation.receiptMode==='external'){
-        const record=canManageBackendFinance()&&!reservation.externalReceivedAt&&['confirmed','completed'].includes(reservation.statusKey)
+        const record=canManageBackendFinance()&&!reservation.financialClosedAt&&!reservation.externalReceivedAt&&['confirmed','completed'].includes(reservation.statusKey)
          ? `<button class="button secondary small" data-action="external-received" data-id="${esc(reservation.backendId)}">Registrar pagamento direto</button>` : '';
         return base+record+(reservation.statusKey==='confirmed'?`<button class="button danger small" data-action="cancel-backend-partner-reservation" data-id="${esc(item.id)}">Cancelar reserva</button>`:'');
       }
@@ -6848,7 +6862,7 @@
     return `${pageHeader("Portal do parceiro", "Reservas", "Aceite solicitações, acompanhe pagamentos e converse com o usuário após a confirmação financeira.", backendIsOnline() ? "" : `<button class="button primary" data-action="new-partner-reservation">Nova reserva manual</button>`)}
 
       ${unreadTotal ? `<div class="message-alert-banner" role="status"><span class="message-alert-icon">●</span><div><strong>${esc(unreadTotal)} atualização${unreadTotal === 1 ? " nova" : "ões novas"}</strong><small>${transferUnreadTotal?"Há pedidos, propostas ou devolutivas de remarcação nas reservas destacadas.":"As reservas com conversa pendente estão destacadas abaixo."}</small></div></div>` : ""}
-      <div class="toolbar"><select class="filter-select" id="partnerReservationFilter"><option>Todos</option><option>Pendente</option><option>Confirmada</option><option>Cancelada</option><option>Expirada</option></select><button class="button ghost" data-action="export-partner-reservations">Exportar CSV</button></div>
+      <div class="toolbar">${backendIsOnline()&&hasPartnerPermission("manage_schedule")?'<button class="button secondary" data-action="overdue-list">Mensalidades em atraso</button>':""}<select class="filter-select" id="partnerReservationFilter"><option>Todos</option><option>Pendente</option><option>Confirmada</option><option>Cancelada</option><option>Expirada</option></select><button class="button ghost" data-action="export-partner-reservations">Exportar CSV</button></div>
       <section class="partner-reservation-list">${items.map((item) => {
         const reservation = item.userReservationId ? state.reservations.find((entry) => entry.id === item.userReservationId) : null;
         const unread = reservation ? unreadForReservation(reservation.id,"partner") : 0;
@@ -8123,7 +8137,7 @@
       return {className:"unavailable",label:"Indisponível",disabled:true,owned:false,showOffer:false};
     }
     if(owned && (occupied || monthly)) {
-      const status=monthly ? monthlyCycleStatusLabel(slot.backendMonthlyCycleStatus)
+      const status=monthly ? (monthlyCycleForSlot(slot)?.statusLabel||monthlyCycleStatusLabel(slot.backendMonthlyCycleStatus))
         : (slot.backendReservationStatus==="confirmed" || reservation?.statusKey==="confirmed" ? "Confirmada" : "Pagamento pendente");
       return {className:monthly?"monthly-protected":"reservation-confirmed",label:`${monthly?"Seu horário mensalista":"Sua reserva"} · ${status}`,
         disabled:occupied || !slot.backendMonthlyAuthorized,owned:true,showOffer:false};
@@ -8226,7 +8240,7 @@
     }
     const reservation=(state.reservations||[]).find((item)=>item.monthlyCycleId===cycle.id||item.backendId===cycle.reservationId);
     if(reservation?.receiptMode==='external'||cycle.status==='external'){
-      openDetail({eyebrow:"Mensalista",title:"Reserva confirmada",body:`<p>Pagamento direto ao estabelecimento.</p><p>Valor do ciclo: ${money(cycle.monthlyTotal)}</p>`});
+      openDetail({eyebrow:"Mensalista",title:"Reserva confirmada",body:`<p>Pagamento direto ao estabelecimento.</p><p>Valor do ciclo: ${money(cycle.monthlyTotal)}</p>${cycle.partnerManagedDue?`<p>Quitação até ${esc(backendDateTimeLabel(cycle.balanceDueAt))}.</p>`:""}`});
       return;
     }
     const startTime=slot?.time||cycle.link.startTime||reservation?.time||"";
@@ -8242,7 +8256,7 @@
       catch{showToast("Não foi possível consultar a forma de pagamento.");return;}
       if(identity!==backendRuntime.identityId||!['external','asaas','legacy'].includes(mode))return;
       if(mode==='external'){
-        askConfirm({title:"Confirmar reserva mensalista",message:`${displayDate} · ${displaySpace}. O valor de ${money(reviewedTotal)} será pago diretamente ao estabelecimento.`,
+        askConfirm({title:"Confirmar reserva mensalista",message:`${displayDate} · ${displaySpace}. O valor de ${money(reviewedTotal)} será pago diretamente ao estabelecimento.${cycle.partnerManagedDue?` Quitação até ${backendDateTimeLabel(cycle.balanceDueAt)}.`:""}`,
           confirmLabel:"Confirmar reserva",onConfirm:async()=>{
             const result=await runBackendMutation("Reserva mensalista confirmada. Pagamento direto ao estabelecimento.",()=>window.MarketplaceBackend.rpc('book_cycle_with_receipt_mode',{
               p_cycle:cycle.id,p_total:reviewedTotal,p_policy:"marketplace-cancellation-7d-v1",p_accepted:true,p_expected:mode}));
@@ -8256,8 +8270,8 @@
         description:`${displayDate} · ${displaySpace} · ${displayPeriod}. Confira o valor deste mês antes de aceitar. Plano, forma de pagamento, responsável e rateio serão definidos em Minhas reservas.`,
         submitLabel:"Criar pré-reserva",
         fields:[
-          {name:"cycleSummary",type:"custom",full:true,html:`<div class="detail-list"><div class="detail-line"><span>Mensalidade</span><strong>${money(cycle.monthlyTotal)}</strong></div><div class="detail-line"><span>Ocorrências protegidas</span><strong>${esc(cycle.occurrenceCount)}</strong></div><div class="detail-line"><span>Mínimo para os primeiros eventos</span><strong>${money(cycle.guaranteeRequired||cycle.initialRequired)} · até ${esc(backendDateTimeLabel(cycle.initialDueAt||cycle.balanceDueAt))}</strong></div><div class="detail-line"><span>Quitação do mês</span><strong>${money(cycle.monthlyTotal)} · até ${esc(backendDateTimeLabel(cycle.balanceDueAt))}</strong></div></div>`},
-          {name:"monthlyPolicy",label:"Regras do ciclo",type:"checkbox-group",required:true,full:true,help:"O mínimo para garantir corresponde ao maior valor entre 30% da mensalidade e o valor das ocorrências protegidas até o quinto dia útil. Esse mínimo vence 15 minutos antes do primeiro evento; depois de atingido, as cotas restantes continuam abertas até o prazo do saldo.",options:[{value:"monthly_policy_accepted",label:"Aceito o valor deste mês, as regras mensalistas e os prazos apresentados",help:"Em Minhas reservas será criado um único rateio do valor mensal, sem segunda cobrança para os mesmos pagadores. "+cancellationContractText(),checked:false}]}
+          {name:"cycleSummary",type:"custom",full:true,html:`<div class="detail-list"><div class="detail-line"><span>Mensalidade</span><strong>${money(cycle.monthlyTotal)}</strong></div><div class="detail-line"><span>Ocorrências protegidas</span><strong>${esc(cycle.occurrenceCount)}</strong></div>${cycle.partnerManagedDue?"":`<div class="detail-line"><span>Mínimo para os primeiros eventos</span><strong>${money(cycle.guaranteeRequired||cycle.initialRequired)} · até ${esc(backendDateTimeLabel(cycle.initialDueAt||cycle.balanceDueAt))}</strong></div>`}<div class="detail-line"><span>Quitação do mês</span><strong>${money(cycle.monthlyTotal)} · até ${esc(backendDateTimeLabel(cycle.balanceDueAt))}</strong></div></div>`},
+          {name:"monthlyPolicy",label:"Regras do ciclo",type:"checkbox-group",required:true,full:true,help:cycle.partnerManagedDue?monthlyDuePolicyText:"O mínimo para garantir corresponde ao maior valor entre 30% da mensalidade e o valor das ocorrências protegidas até o quinto dia útil. Esse mínimo vence 15 minutos antes do primeiro evento; depois de atingido, as cotas restantes continuam abertas até o prazo do saldo.",options:[{value:"monthly_policy_accepted",label:"Aceito o valor deste mês, as regras mensalistas e os prazos apresentados",help:"Em Minhas reservas será criado um único rateio do valor mensal, sem segunda cobrança para os mesmos pagadores. "+cancellationContractText(),checked:false}]}
         ],
         onSubmit:async(data)=>{
           if(data.monthly_policy_accepted!=="true")return markFormFieldInvalid("monthlyPolicy","Campo obrigatório: aceite as regras para criar a pré-reserva.");
@@ -8276,7 +8290,7 @@
     openDetail({
       eyebrow:"Mensalista protegido",
       title:`${cycle.groupName} · ${displayPeriod}`,
-      body:`<div class="summary-card"><strong>${esc(cycle.statusLabel)}</strong><div class="meta-row" style="margin-top:7px"><span>${esc(displayDate)}</span><span>${esc(displaySpace)}</span><span>${esc(cycle.occurrenceCount)} ocorrência(s)</span></div><p class="dialog-description">O horário já está protegido. A forma de pagamento e a arrecadação mensal única ficam concentradas em Minhas reservas.</p></div><div class="detail-list" style="margin-top:12px"><div class="detail-line"><span>Mensalidade</span><strong>${money(cycle.monthlyTotal)}</strong></div><div class="detail-line"><span>Mínimo para os primeiros eventos</span><strong>${money(cycle.guaranteeRequired||cycle.initialRequired)} · até ${esc(backendDateTimeLabel(cycle.initialDueAt||cycle.balanceDueAt))}</strong></div><div class="detail-line"><span>Quitação do mês</span><strong>${money(cycle.monthlyTotal)} · até ${esc(backendDateTimeLabel(cycle.balanceDueAt))}</strong></div><div class="detail-line"><span>Modelo</span><strong>Uma única cota por pagador</strong></div></div>${action}`
+      body:`<div class="summary-card"><strong>${esc(cycle.statusLabel)}</strong><div class="meta-row" style="margin-top:7px"><span>${esc(displayDate)}</span><span>${esc(displaySpace)}</span><span>${esc(cycle.occurrenceCount)} ocorrência(s)</span></div><p class="dialog-description">O horário já está protegido. A forma de pagamento e a arrecadação mensal única ficam concentradas em Minhas reservas.</p></div><div class="detail-list" style="margin-top:12px"><div class="detail-line"><span>Mensalidade</span><strong>${money(cycle.monthlyTotal)}</strong></div>${cycle.partnerManagedDue?"":`<div class="detail-line"><span>Mínimo para os primeiros eventos</span><strong>${money(cycle.guaranteeRequired||cycle.initialRequired)} · até ${esc(backendDateTimeLabel(cycle.initialDueAt||cycle.balanceDueAt))}</strong></div>`}<div class="detail-line"><span>Quitação do mês</span><strong>${money(cycle.monthlyTotal)} · até ${esc(backendDateTimeLabel(cycle.balanceDueAt))}</strong></div><div class="detail-line"><span>Modelo</span><strong>Uma única cota por pagador</strong></div></div>${action}`
     });
   }
 
@@ -8609,6 +8623,77 @@
     }
   }
 
+  async function openMonthlyOverdue(venue){
+    const profile=backendRuntime.identityId;
+    try{
+      const rows=await window.MarketplaceBackend.rpc("monthly_overdue_directory",{p_venue:venue});
+      if(state.role!=="partner"||profile!==backendRuntime.identityId)return;
+      const cards=rows.map(row=>{
+        const review={paid:row.paid,kept_value:row.kept_value,review_amount:row.review_amount,future_dates:row.future_dates};
+        const keep=row.decision==="keep"?"<p>O parceiro manteve os horários.</p>":'<button class="button primary" data-action="overdue-keep">Manter horários</button>';
+        const release=row.future_dates.length?'<button class="button secondary" data-action="overdue-release">Liberar horários futuros</button>':"";
+        return `<article class="card" data-cycle="${esc(row.cycle_id)}" data-venue="${esc(venue)}" data-review="${esc(JSON.stringify(review))}"><strong>${esc(row.customer)} · ${esc(row.public_code)}</strong><p>Vencimento ${esc(backendDateTimeLabel(row.balance_due_at))} · Saldo em aberto ${money(row.total-row.paid)}</p>${keep} ${release}</article>`;
+      });
+      openDetail({title:"Mensalidades em atraso",body:cards.join("")||"<p>Nenhuma mensalidade em atraso neste estabelecimento.</p>"});
+    }catch(error){showToast(backendErrorMessage(error));}
+  }
+
+  async function decideMonthlyOverdue(button){
+    const {cycle,venue,review}=button.closest("[data-cycle]").dataset;
+    const values=JSON.parse(review);
+    const release=button.dataset.action==="overdue-release";
+    const save=async()=>{
+      const result=await runBackendMutation(release?"Horários futuros liberados.":"Horários mantidos.",async()=>{
+        await window.MarketplaceBackend.rpc("monthly_overdue_decide",{p_cycle:cycle,p_decision:release?"release":"keep",p_review:release?values:null});
+        return true;
+      });
+      if(result){if(detailDialog.open)detailDialog.close();await openMonthlyOverdue(venue);}
+    };
+    if(!release)return save();
+    const dates=values.future_dates.map(backendDateTimeLabel).join(", ");
+    const reviewText=values.review_amount>0?`O excedente de ${money(values.review_amount)} seguirá para revisão financeira, sem estorno automático.`:"Não há excedente a encaminhar para revisão financeira.";
+    askConfirm({title:"Liberar estas datas do mês?",confirmLabel:"Confirmar liberação",message:`${dates}. Valor dos jogos mantidos ou realizados: ${money(values.kept_value)}. Já pago: ${money(values.paid)}. As cotas pendentes deste mês serão encerradas. ${reviewText} A preferência dos próximos meses continua.`,onConfirm:save});
+  }
+
+  async function openWeeklyPreferences() {
+    const partner=state.role==="partner";
+    const venue=partner ? state.partnerProfile.backendVenueId : null;
+    if(partner && !venue)return;
+    const role=state.role;
+    try {
+      const rows=await window.MarketplaceBackend.rpc("weekly_preference_directory",{p_venue:venue});
+      if(state.role!==role || (partner && state.partnerProfile.backendVenueId!==venue))return;
+      const days=["Domingo","Segunda","Terça","Quarta","Quinta","Sexta","Sábado"];
+      const cards=rows.map(row=>partner
+        ? `<article class="card"><strong>${esc(row.customer)}</strong><p>${days[row.weekday]} · ${esc(row.local_start.slice(0,5))} · ${esc(row.space_name)}</p><button class="button secondary" data-action="weekly-stop" data-id="${esc(row.id)}">Encerrar preferência</button></article>`
+        : `<article class="card"><strong>${esc(row.venue_name)} · ${esc(row.space_name)}</strong><p>${esc(backendDateTimeLabel(row.starts_at))} · ${money(row.price)}</p><p>Confirme até ${esc(backendDateTimeLabel(new Date(Date.parse(row.starts_at)-86400000).toISOString()))}.</p><button class="button primary" data-action="weekly-confirm" data-id="${esc(row.preference_id)}" data-slot="${esc(row.slot_id)}" data-mode="${esc(row.receipt_mode)}" data-price="${esc(row.price)}">Confirmar esta semana</button> <button class="button secondary" data-action="weekly-release" data-id="${esc(row.preference_id)}" data-slot="${esc(row.slot_id)}">Liberar horário</button></article>`);
+      openDetail({title:"Preferência semanal",body:cards.join("")||"<p>Nenhum horário com preferência disponível.</p>"});
+    } catch(error){showToast(backendErrorMessage(error));}
+  }
+
+  function weeklyAction(button){
+    const {action,id,slot,mode,price}=button.dataset;
+    if(action==="weekly-list")return openWeeklyPreferences();
+    const descriptions={
+      "weekly-start":["Dar preferência semanal","O mesmo grupo ou responsável poderá confirmar cada semana até 24 horas antes. Cada confirmação cria uma reserva avulsa."],
+      "weekly-stop":["Encerrar preferência","As próximas semanas ficarão abertas. As reservas já confirmadas continuam na agenda."],
+      "weekly-release":["Liberar esta semana","Este horário volta à agenda pública. A preferência continua nas próximas semanas."],
+      "weekly-confirm":["Confirmar reserva avulsa",`Valor: ${money(Number(price))}. ${mode==="external"?"Pagamento direto ao estabelecimento.":"Depois de confirmar, defina o pagamento em Minhas reservas."} ${cancellationContractText()}`]
+    };
+    const description=descriptions[action];
+    if(!description)return;
+    askConfirm({title:description[0],message:description[1],onConfirm:async()=>{
+      const rpc=(name,args)=>window.MarketplaceBackend.rpc(name,args);
+      const result=await runBackendMutation("Agenda atualizada.",async()=>{
+        if(action==="weekly-start")await rpc("weekly_preference_start",{p_reservation:id});
+        else if(action==="weekly-stop")await rpc("weekly_preference_stop",{p_id:id});
+        else await rpc("weekly_preference_answer",{p_id:id,p_slot:slot,p_answer:action==="weekly-confirm"?"confirm":"release",p_price:action==="weekly-confirm"?Number(price):null,p_expected:mode||null,p_policy:"marketplace-cancellation-7d-v1"});
+        return true;
+      });
+      if(result && detailDialog.open)detailDialog.close();
+    }});
+  }
+
   async function handleAction(button) {
     if((button?.dataset?.action?.startsWith("cancellation-") || button?.dataset?.action?.startsWith("admin-refund") || button?.dataset?.action==="asaas-refund-balance") && await handleCancellationAction(button))return;
     // Capture the native change before asynchronous authorization/dispatch yields.
@@ -8629,6 +8714,9 @@
       await openPartnerDocument(button.dataset.id, button);
       return;
     }
+    if(button.dataset.action==="overdue-list"){await openMonthlyOverdue(state.partnerProfile.backendVenueId);return;}
+    if(button.dataset.action==="overdue-keep"||button.dataset.action==="overdue-release"){await decideMonthlyOverdue(button);return;}
+    if(button.dataset.action.startsWith("weekly-")){await weeklyAction(button);return;}
     if (await handleRegistrationAction(button)) return;
     if (await handlePartnerOnboardingAction(button)) return;
     if(button.dataset.action==="register-external-receipt"){openPartnerExternalReceipt(button.dataset.id);return;}
@@ -9742,7 +9830,15 @@
     if(!notificationVisibleForRole(row)){
       showToast("Esta atualização de pagamento está disponível na área Usuário.");return;
     }
-    if(row.type==='admin_refund_requested'&&state.role==='admin'){await openAdminRefunds();if(!document.hidden)await readPersonalNotification(id);return;}
+    if(row.type==="monthly_partner_decision"){
+      await openMonthlyOverdue(row.data?.venue_id||state.partnerProfile.backendVenueId);
+      await readPersonalNotification(id);return;
+    }
+    if(row.type==="weekly_preference_reminder"){
+      state.role="user";state.activePage.user="reservations";state.userReservationTab="single";render();
+      await openWeeklyPreferences();await readPersonalNotification(id);return;
+    }
+    if(row.type==='admin_refund_requested' &&state.role==='admin'){await openAdminRefunds();if(!document.hidden)await readPersonalNotification(id);return;}
     if(row.type==="cancellation_case_updated" || row.type==="voucher_restitution_requested"){
       await openCancellationCases();if(!document.hidden)await readPersonalNotification(id);return;
     }
