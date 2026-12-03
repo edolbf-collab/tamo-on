@@ -1,4 +1,5 @@
 [
+  "asaas-provider.js",
   "asaas-pix.js?v=part-22bb-c39-r1",
   "asaas-communication.js?v=part-22bb-c39-r1",
   "config.marketplace.js",
