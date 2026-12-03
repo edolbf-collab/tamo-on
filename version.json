@@ -5,7 +5,7 @@
   "database": 152,
   "edge": 117,
   "mandatory": false,
-  "notes": "Atualização dos textos de reservas, cadastro e pagamentos.",
+  "notes": "Correção de avisos repetidos ao alterar a presença no jogo.",
   "label": "Tâmo On 1.0 Build 178",
-  "integration": "178-R2"
+  "integration": "178-R3"
 }
