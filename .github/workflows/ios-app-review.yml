@@ -1,0 +1,35 @@
+name: Enviar versão iOS para revisão
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Versão iOS já enviada
+        required: true
+        type: string
+      build:
+        description: Número do build já enviado
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: tamoon-app-review
+  cancel-in-progress: false
+jobs:
+  review:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: testflight
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Enviar e conferir o estado na Apple
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+          APP_VERSION: ${{ inputs.version }}
+          APP_BUILD: ${{ inputs.build }}
+        run: node mobile/scripts/submit-app-review.mjs
