@@ -650,6 +650,20 @@
         p_status: status
       });
       if (error) throw error;
+      if (data?.notification_event_id) {
+        try {
+          await this.invokeNotification({
+            action: data.notification_action,
+            groupId: data.group_id,
+            matchId,
+            playerId: data.player_id,
+            attendanceEventId: data.notification_event_id,
+            timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || "America/Sao_Paulo"
+          });
+        } catch (error) {
+          console.warn("Resposta registrada, mas o envio do aviso falhou:", error);
+        }
+      }
       await this.loadGroup(this.state.currentGroupId, { subscribe: false });
       return data || {};
     }
@@ -1013,26 +1027,6 @@
         action: "match-created",
         groupId,
         matchId,
-        timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || "America/Sao_Paulo"
-      });
-    }
-
-    async notifyAttendanceConfirmed(groupId, matchId, playerId) {
-      return this.invokeNotification({
-        action: "attendance-confirmed",
-        groupId,
-        matchId,
-        playerId,
-        timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || "America/Sao_Paulo"
-      });
-    }
-
-    async notifyAttendanceDeclined(groupId, matchId, playerId) {
-      return this.invokeNotification({
-        action: "attendance-declined",
-        groupId,
-        matchId,
-        playerId,
         timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || "America/Sao_Paulo"
       });
     }
@@ -3300,20 +3294,6 @@
       this.state = this.repo.state;
       this.render();
       const effectiveStatus = result.status || requestedStatus;
-      if (effectiveStatus === "confirmed" && !["confirmed", "waitlist"].includes(current?.status)) {
-        try {
-          await this.repo.notifyAttendanceConfirmed(this.state.currentGroupId, matchId, player.id);
-        } catch (error) {
-          console.warn("Presença confirmada, mas a notificação falhou:", error);
-        }
-      }
-      if (effectiveStatus === "out" && current?.status === "confirmed") {
-        try {
-          await this.repo.notifyAttendanceDeclined(this.state.currentGroupId, matchId, player.id);
-        } catch (error) {
-          console.warn("Ausência registrada, mas a notificação de alteração falhou:", error);
-        }
-      }
       if (effectiveStatus === "waitlist") this.toast("Resposta registrada. Sua situação seguirá a regra de espera definida para o evento.");
       else this.toast(requestedStatus === "confirmed" ? "Presença confirmada." : "Ausência confirmada.");
     },
@@ -3361,20 +3341,6 @@
           close();
           this.render();
           const effectiveStatus = result.status || requestedStatus;
-          if (effectiveStatus === "confirmed" && !["confirmed", "waitlist"].includes(current.status)) {
-            try {
-              await this.repo.notifyAttendanceConfirmed(this.state.currentGroupId, matchId, player.id);
-            } catch (error) {
-              console.warn("Presença confirmada, mas a notificação falhou:", error);
-            }
-          }
-          if (effectiveStatus === "out" && current.status === "confirmed") {
-            try {
-              await this.repo.notifyAttendanceDeclined(this.state.currentGroupId, matchId, player.id);
-            } catch (error) {
-              console.warn("Ausência registrada, mas a notificação de alteração falhou:", error);
-            }
-          }
           this.toast(effectiveStatus === "waitlist" ? "Respostas atualizadas. Sua situação seguirá a regra de espera do evento." : "Respostas atualizadas.");
         });
       });

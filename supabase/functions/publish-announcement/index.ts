@@ -193,7 +193,7 @@ Deno.serve(async (req) => {
     };
 
     const eventIdFromData = (data: Record<string, unknown>, fallback: string) => cleanText(
-      data.announcementId || data.systemAnnouncementId || data.matchId || data.chargeId || data.playerId || fallback,
+      data.attendanceEventId || data.announcementId || data.systemAnnouncementId || data.matchId || data.chargeId || data.playerId || fallback,
       160,
     );
 
@@ -233,11 +233,18 @@ Deno.serve(async (req) => {
           source_id: sourceId,
           metadata: options.data,
           created_by: user.id,
+          ...(options.data.attendanceEventId ? { attendance_event_id: options.data.attendanceEventId } : {}),
         };
       });
 
       stage = "store-user-notifications";
-      const { data: inserted, error } = await adminClient.from("user_notifications").insert(rows).select("user_id");
+      const inbox = adminClient.from("user_notifications");
+      const write = options.data.attendanceEventId
+        ? inbox.upsert(rows.sort((a, b) => a.user_id.localeCompare(b.user_id)), {
+          onConflict: "attendance_event_id,user_id", ignoreDuplicates: true,
+        })
+        : inbox.insert(rows);
+      const { data: inserted, error } = await write.select("user_id");
       if (error) throw error;
       // O trigger pode suprimir uma entrega após um bloqueio concorrente.
       const insertedUsers = new Set((inserted || []).map(item => item.user_id));
@@ -809,15 +816,29 @@ Deno.serve(async (req) => {
       return json({ match, ...pushResult, action });
     }
 
-    if (action === "attendance-confirmed") {
+    if (action === "attendance-confirmed" || action === "attendance-declined") {
       const matchId = cleanText(payload.matchId, 64);
       const playerId = cleanText(payload.playerId, 64);
-      stage = "load-attendance";
-      const { data: attendance, error: attendanceError } = await adminClient.from("match_attendance")
-        .select("id,status,player_id")
-        .eq("group_id", groupId).eq("match_id", matchId).eq("player_id", playerId).maybeSingle();
-      if (attendanceError) throw attendanceError;
-      if (!attendance || attendance.status !== "confirmed") return json({ error: "A presença ainda não está confirmada.", code: "ATTENDANCE_NOT_CONFIRMED" }, 409);
+      const eventId = cleanText(payload.attendanceEventId, 64);
+      const confirmed = action === "attendance-confirmed";
+      if (!matchId || !playerId) return json({ error: "Evento ou membro não informado." }, 400);
+
+      stage = "load-attendance-event";
+      let events = adminClient.from("attendance_notification_events").select("id,action")
+        .eq("match_id", matchId).eq("player_id", playerId);
+      if (eventId) {
+        events = events.eq("id", eventId);
+      } else {
+        // Installed clients predating transition IDs send only the current response.
+        const { data: attendance, error } = await adminClient.from("match_attendance").select("status")
+          .eq("group_id", groupId).eq("match_id", matchId).eq("player_id", playerId).maybeSingle();
+        if (error) throw error;
+        if (attendance?.status !== (confirmed ? "confirmed" : "out")) return json({ action, sent: 0 });
+        events = events.order("sequence_number", { ascending: false }).limit(1);
+      }
+      const { data: transition, error: eventError } = await events.maybeSingle();
+      if (eventError) throw eventError;
+      if (transition?.action !== action) return json({ action, sent: 0 });
 
       const [{ data: player, error: playerError }, { data: match, error: matchError }] = await Promise.all([
         adminClient.from("players").select("id,user_id,name,nickname").eq("id", playerId).eq("group_id", groupId).single(),
@@ -832,53 +853,18 @@ Deno.serve(async (req) => {
       const targetUrl = appOrigin
         ? `${appOrigin}/?group=${encodeURIComponent(groupId)}&page=matches&match=${encodeURIComponent(match.id)}`
         : `/?group=${encodeURIComponent(groupId)}&page=matches&match=${encodeURIComponent(match.id)}`;
+      const title = confirmed ? "Presença confirmada" : "Alteração de presença";
+      const response = confirmed ? "confirmou presença" : "alterou a resposta para “Não vou”";
       pushResult = await sendGroupPush({
-        title: `${group!.name} · Presença confirmada`,
-        body: `${displayName} confirmou presença na ${match.title} do dia ${when.date}.`,
-        tag: `attendance-${match.id}-${player.id}-${Date.now()}`,
+        title: `${group!.name} · ${title}`,
+        body: `${displayName} ${response} na ${match.title} do dia ${when.date}.`,
+        tag: `attendance-${transition.id}`,
         url: targetUrl,
-        inboxTitle: "Presença confirmada",
-        data: { groupId, matchId: match.id, playerId: player.id, eventType: "attendance-confirmed" },
+        inboxTitle: title,
+        data: { groupId, matchId, playerId, eventType: action, attendanceEventId: transition.id },
         excludeUserId: user.id,
       });
-      return json({ attendance, ...pushResult, action });
-    }
-
-    if (action === "attendance-declined") {
-      const matchId = cleanText(payload.matchId, 64);
-      const playerId = cleanText(payload.playerId, 64);
-      if (!matchId || !playerId) return json({ error: "Evento ou membro não informado.", code: "ATTENDANCE_TARGET_REQUIRED" }, 400);
-
-      stage = "load-declined-attendance";
-      const { data: attendance, error: attendanceError } = await adminClient.from("match_attendance")
-        .select("id,status,player_id")
-        .eq("group_id", groupId).eq("match_id", matchId).eq("player_id", playerId).maybeSingle();
-      if (attendanceError) throw attendanceError;
-      if (!attendance || attendance.status !== "out") return json({ error: "A ausência ainda não está registrada.", code: "ATTENDANCE_NOT_DECLINED" }, 409);
-
-      const [{ data: player, error: playerError }, { data: match, error: matchError }] = await Promise.all([
-        adminClient.from("players").select("id,user_id,name,nickname").eq("id", playerId).eq("group_id", groupId).single(),
-        adminClient.from("matches").select("id,group_id,title,starts_at").eq("id", matchId).eq("group_id", groupId).single(),
-      ]);
-      if (playerError) throw playerError;
-      if (matchError) throw matchError;
-      if (player.user_id !== user.id && !canManageMatches) return json({ error: "Você não pode notificar a alteração deste jogador.", code: "FORBIDDEN" }, 403);
-
-      const when = formatDateTime(match.starts_at, cleanText(payload.timeZone, 80));
-      const displayName = cleanText(player.nickname || player.name || "Um jogador", 80);
-      const targetUrl = appOrigin
-        ? `${appOrigin}/?group=${encodeURIComponent(groupId)}&page=matches&match=${encodeURIComponent(match.id)}`
-        : `/?group=${encodeURIComponent(groupId)}&page=matches&match=${encodeURIComponent(match.id)}`;
-      pushResult = await sendGroupPush({
-        title: `${group!.name} · Alteração de presença`,
-        body: `${displayName} alterou a resposta para “Não vou” na ${match.title} do dia ${when.date}.`,
-        tag: `attendance-declined-${match.id}-${player.id}-${Date.now()}`,
-        url: targetUrl,
-        inboxTitle: "Alteração de presença",
-        data: { groupId, matchId: match.id, playerId: player.id, eventType: "attendance-declined" },
-        excludeUserId: user.id,
-      });
-      return json({ attendance, ...pushResult, action });
+      return json({ ...pushResult, action });
     }
 
     if (action === "attendance-reminder") {
